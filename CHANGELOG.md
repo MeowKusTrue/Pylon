@@ -3,6 +3,21 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.0
+
+<!-- ru -->
+- Чужой плеер (Spotify, YouTube в браузере): громкость приложения и mute прямо под кнопками управления, визуализатор звука этого приложения.
+- Стиль текста прямо над текстом: кнопка открывает выбор стиля, шрифта, цвета и перевода — в музыке, чужом плеере и окне «Только текст».
+- Окно «Только текст» открывается кнопкой рядом с текстом; в окне появилась кнопка «поверх всех окон».
+- Стиль Spicy ближе к Spicy Lyrics: заливка бежит по слову, свечение долгих слов по буквам, слоги чуть разъезжаются от центра, соседние строки размыты, прокрутка плавнее.
+- Исправлено: перенесённая строка текста налезала на следующую; тёмный угол живого фона в очень широких окнах.
+
+<!-- en -->
+- Other players (Spotify, YouTube in a browser): the app's volume and mute right under the playback controls, and a visualizer of that app's sound.
+- Lyrics style right above the lyrics: a button opens style, font, color and translation — in the music view, other players and the lyrics-only window.
+- The lyrics-only window opens with a button next to the lyrics, and has a visible "keep above other windows" pin.
+- The Spicy style moves closer to Spicy Lyrics: a fill sweeps across each word, long words glow letter by letter, syllables drift slightly apart from the word's centre, nearby lines are blurred and scrolling is smoother.
+- Fixed: a wrapped lyric line overlapping the next one; a dark corner of the live backdrop in very wide windows.
 ## 2.2.0
 
 <!-- ru -->

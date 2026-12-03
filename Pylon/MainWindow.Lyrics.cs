@@ -58,6 +58,7 @@ public partial class MainWindow
     {
         var on = Settings.Bool("ui.lyrics") && _isAudio && _index >= 0 && !_mini;
         LyricsBtn.IsChecked = Settings.Bool("ui.lyrics");
+        LyricsToolsBar.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (Motion.IsShown(LyricsPane) != on)
         {
             if (on)

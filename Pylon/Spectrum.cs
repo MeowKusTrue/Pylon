@@ -215,11 +215,34 @@ public static class AudioTap
     /// <summary>Player volume (1 = 100%). Loopback hears the stream after libVLC's cubic volume curve, so the bars undo it.</summary>
     public static double Volume { get; set; } = 1;
 
+    static uint _target;
+
+    /// <summary>The process whose sound is captured, with its child processes (0: Pylon itself). Changing it restarts a running capture.</summary>
+    public static uint TargetPid
+    {
+        get => _target;
+        set { if (_target == value) return; _target = value; if (_users > 0) Start(); }
+    }
+
+    static Thread? _thread;
+
+    static void Start()
+    {
+        var old = _thread;
+        var gen = ++_gen;
+        _thread = new Thread(() =>
+        {
+            old?.Join(1000); // the old capture stops writing before the new one starts
+            lock (Gate) Array.Clear(Ring);
+            Loop(gen);
+        }) { IsBackground = true, Name = "Spectrum capture" };
+        _thread.Start();
+    }
+
     public static void Subscribe()
     {
         if (_users++ > 0) return;
-        var gen = ++_gen;
-        new Thread(() => Loop(gen)) { IsBackground = true, Name = "Spectrum capture" }.Start();
+        Start();
     }
 
     public static void Unsubscribe()
@@ -252,7 +275,7 @@ public static class AudioTap
             var k1 = Math.Max(k0 + 1, (int)(lo * Math.Pow(hi / lo, (double)(b + 1) / count) * N / Rate));
             double peak = 0;
             for (var k = k0; k < k1 && k < N / 2; k++) peak = Math.Max(peak, buf[k].Magnitude);
-            dbs[b] = 20 * Math.Log10(peak / (N / 4.0) / Math.Max(Math.Pow(Volume, 3), 1e-6) + 1e-9); // 0 dB = full-scale sine at 100%
+            dbs[b] = 20 * Math.Log10(peak / (N / 4.0) / Math.Max(_target != 0 ? 1 : Math.Pow(Volume, 3), 1e-6) + 1e-9); // 0 dB = full-scale sine at 100%
         }
         // a 54 dB window whose top follows the music's recent peak (jumps up, sinks ~3 dB/s), so quiet masters move too;
         // it never drops below -30 dB, or silence would show its noise
@@ -337,7 +360,7 @@ public static class AudioTap
 
     static IAudioClient Activate()
     {
-        var p = new ActivationParams { Type = 1, ProcessId = (uint)Environment.ProcessId, Mode = 0 }; // PROCESS_LOOPBACK, include child processes
+        var p = new ActivationParams { Type = 1, ProcessId = _target != 0 ? _target : (uint)Environment.ProcessId, Mode = 0 }; // PROCESS_LOOPBACK, include child processes
         var pParams = Marshal.AllocHGlobal(Marshal.SizeOf<ActivationParams>());
         var pVariant = Marshal.AllocHGlobal(Marshal.SizeOf<BlobVariant>());
         try

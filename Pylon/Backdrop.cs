@@ -18,7 +18,7 @@ public class Backdrop : Grid
     readonly Image _a = Layer(), _b = Layer(), _mirror = Layer();
     readonly Grid _spin = new(), _counter = new();
     readonly RotateTransform _rot = new(), _rot2 = new();
-    readonly ScaleTransform _scale = new(1.25, 1.25), _scale2 = new(-2.2, 2.2);
+    readonly ScaleTransform _scale = new(1.25, 1.25), _scale2 = new(-2.2, 2.2), _fit = new(), _fit2 = new();
     bool _aFront = true, _live, _want;
 
     public Backdrop()
@@ -27,8 +27,9 @@ public class Backdrop : Grid
         ClipToBounds = true;
         IsHitTestVisible = false;
         _spin.RenderTransformOrigin = _counter.RenderTransformOrigin = new Point(0.5, 0.5);
-        _spin.RenderTransform = new TransformGroup { Children = { _scale, _rot } };
-        _counter.RenderTransform = new TransformGroup { Children = { _scale2, _rot2 } };
+        _spin.RenderTransform = new TransformGroup { Children = { _scale, _fit, _rot } };
+        _counter.RenderTransform = new TransformGroup { Children = { _scale2, _fit2, _rot2 } };
+        SizeChanged += (_, _) => Fit();
         _spin.Children.Add(Cached(_a));
         _spin.Children.Add(Cached(_b));
         _counter.Children.Add(Cached(_mirror));
@@ -86,6 +87,17 @@ public class Backdrop : Grid
         return a;
     }
 
+    /// <summary>
+    /// A turning picture covers the corners only if it reaches the stage's diagonal: scale √(A²+1) for aspect A. The
+    /// breathing alone (2.1) left the top right corner dark in windows wider than about 2.2 : 1.
+    /// </summary>
+    void Fit()
+    {
+        double w = ActualWidth, h = ActualHeight;
+        var k = !_live || w <= 0 || h <= 0 ? 1 : Math.Max(1, Math.Sqrt(Math.Pow(Math.Max(w / h, h / w), 2) + 1) * 1.05 / 2.1);
+        _fit.ScaleX = _fit.ScaleY = _fit2.ScaleX = _fit2.ScaleY = k;
+    }
+
     /// <summary>Slow constant motion (linear rotation, sine breathing); off when Windows animations are off.</summary>
     public bool Live
     {
@@ -96,6 +108,7 @@ public class Backdrop : Grid
             var on = value && Motion.Enabled && !Motion.Asleep;
             if (on == _live) return;
             _live = on;
+            Fit();
             if (on)
             {
                 // big enough that the turning picture always covers the corners of a wide stage

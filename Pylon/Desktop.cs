@@ -182,6 +182,38 @@ public static class OtherAudio
         });
     }
 
+    /// <summary>The topmost process of the app's tree (same process name up the parents): process loopback of it hears Spotify's or a browser's child processes too. 0: no audio session.</summary>
+    public static uint RootPid(string app)
+    {
+        uint pid = 0;
+        Each((p, _) => string.Equals(Name(p), app, StringComparison.OrdinalIgnoreCase) && (pid = p) != 0);
+        for (var depth = 0; pid != 0 && depth < 16; depth++)
+        {
+            var parent = Parent(pid);
+            if (parent == 0 || !string.Equals(Name(parent), app, StringComparison.OrdinalIgnoreCase)) break;
+            pid = parent;
+        }
+        return pid;
+    }
+
+    static uint Parent(uint pid)
+    {
+        var h = OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pid);
+        if (h == IntPtr.Zero) return 0;
+        try
+        {
+            var info = new IntPtr[6];
+            return NtQueryInformationProcess(h, 0, info, info.Length * IntPtr.Size, out _) == 0 ? (uint)info[5] : 0;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr[] info, int size, out int returned);
+
     static readonly Dictionary<uint, string?> Names = [];
 
     static string? Name(uint pid)

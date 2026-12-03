@@ -45,10 +45,11 @@ public class LyricsView : Grid
         public readonly RotateTransform Turn = new();
         public bool Glint;                    // Shimmer: the edge stop is lit up for the glint
         public Color Dim;                     // the not-yet color, restored after a glint
-        public Sp? S, Y, G, O;
+        public Sp? S, Y, G, O, X;
+        public double Pos = double.NaN;       // Spicy: where it sits in a word of several syllables, -1 (left end) … 1 (right end); NaN: a single-syllable word
         public Part[]? Letters;
         public bool Dot, Plain;
-        public double Gp = double.NaN, Sc = double.NaN, Ly = double.NaN, Op = double.NaN, Gb = double.NaN, Go = double.NaN; // last written
+        public double Gp = double.NaN, Sc = double.NaN, Ly = double.NaN, Op = double.NaN, Gb = double.NaN, Go = double.NaN, Lx = double.NaN; // last written
     }
 
     sealed class LineView
@@ -72,7 +73,7 @@ public class LyricsView : Grid
         DScale = Curve((0, 0.75), (0.7, 1.05), (1, 1)), DLift = Curve((0, 0), (0.9, -0.12), (1, 0)), DGlow = Curve((0, 0), (0.6, 1), (1, 1)), DOp = Curve((0, 0.35), (0.6, 1), (1, 1)),
         JScale = Curve((0, 1), (0.15, 1.1), (0.6, 1.02), (1, 1)), JLift = Curve((0, 0), (0.15, -0.14), (0.6, -0.03), (1, 0));
 
-    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.25, Look = 0.3, Lead = 0.1;
+    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.25, Look = 0.3, Lead = 0.1, Spread = 0.035;
     const double Sung = 0.85, Unsung = 0.5, BgSung = 0.6, BgUnsung = 0.3; // fill alphas
 
     readonly StackPanel _stack = new();
@@ -104,6 +105,9 @@ public class LyricsView : Grid
     {
         ClipToBounds = true;
         _stack.RenderTransform = _scroll;
+        // the window rounds layout to whole pixels: a line is arranged exactly as wide as it measured, so rounding it down
+        // pushed its last word into a second row that the line's height (measured with one row) never counted
+        _stack.UseLayoutRounding = false;
         // on a Canvas the stack keeps its full height; arranged by a Grid it was cut to the visible height *before*
         // scrolling, so every line further down came out empty
         var canvas = new Canvas();
@@ -374,6 +378,8 @@ public class LyricsView : Grid
         return words.Length == 0 ? (l.Start, l.End) : (Math.Min(l.Start, words.Min(w => w.Start)), Math.Max(l.End, words.Max(w => w.End)));
     }
 
+    double IdleZoom => _style == "Focus" ? 0.9 : 0.95;
+
     LineView Shell(Panel content, bool opposite, Action click)
     {
         var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
@@ -383,9 +389,9 @@ public class LyricsView : Grid
             HorizontalAlignment = opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left,
         };
         var lv = new LineView { Root = root, Blur = blur };
-        if (_style == "Focus" && _doc?.Synced == true)
+        if (_style is "Focus" or "Spicy" && _doc?.Synced == true)
         {
-            lv.Zoom = new ScaleTransform(0.9, 0.9);
+            lv.Zoom = new ScaleTransform(IdleZoom, IdleZoom);
             root.RenderTransformOrigin = new Point(opposite ? 1 : 0, 0.5);
             root.RenderTransform = lv.Zoom;
         }
@@ -411,7 +417,11 @@ public class LyricsView : Grid
         lv.B = z;
         if (line.Words.Length > 0 || line.Background.Length > 0)
         {
-            if (line.Words.Length > 0) panel.Children.Add(Words(line.Words, _ls, FontWeights.Bold, Sung, Unsung, align, lv));
+            if (line.Words.Length > 0)
+            {
+                var (ga, ge) = _style == "Spicy" ? (0.94, 0.35) : (Sung, Unsung);
+                panel.Children.Add(Words(line.Words, _ls, FontWeights.Bold, ga, ge, align, lv));
+            }
             if (line.Background.Length > 0)
             {
                 // background vocals: smaller and fainter, word by word like the lead (also when they are the whole line)
@@ -444,9 +454,17 @@ public class LyricsView : Grid
     WrapPanel Words(Syllable[] words, double size, FontWeight weight, double ga, double ge, HorizontalAlignment align, LineView lv)
     {
         var wrap = new WrapPanel { HorizontalAlignment = align };
+        int total = 0, before = 0; // the word (a run of joined syllables) this one belongs to: its letters, and those ahead of this syllable
         for (var i = 0; i < words.Length; i++)
         {
             var s = words[i];
+            if (i == 0 || !words[i - 1].Joined)
+            {
+                total = 0;
+                before = 0;
+                for (var j = i; j < words.Length; j++) { total += words[j].Text.Length; if (!words[j].Joined) break; }
+            }
+            var split = _style == "Spicy" && total > words[i].Text.Length;
             var tail = s.Joined ? "" : " ";
             Part w;
             var isLong = s.End - s.Start >= LetterMin;
@@ -460,6 +478,7 @@ public class LyricsView : Grid
                 var letters = s.Text.Select((ch, k) =>
                 {
                     var l = Text(ch.ToString(), size, weight, ga, ge, hue);
+                    if (split) l.Pos = 2 * (before + k + 0.5) / total - 1;
                     l.A = s.Start + k * step;
                     l.B = s.Start + (k + 1) * step;
                     row.Children.Add(l.El);
@@ -474,7 +493,9 @@ public class LyricsView : Grid
                 w = Text(s.Text + tail, size, weight, ga, ge, hue);
                 w.A = s.Start;
                 w.B = s.End;
+                if (split) w.Pos = 2 * (before + s.Text.Length / 2.0) / total - 1;
             }
+            before += s.Text.Length;
             wrap.Children.Add(w.El);
             lv.Parts.Add(w);
         }
@@ -614,11 +635,11 @@ public class LyricsView : Grid
             {
                 lv.State = state;
                 var near = state == 1 || lv.Hover;
-                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : lv.Zoom != null ? 0.32 : state == 0 ? 0.51 : 0.497, Spring.Snappy);
-                if (lv.Zoom != null) // Focus: the current line steps forward, the rest back
+                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 0 ? 0.51 : 0.497, Spring.Snappy);
+                if (lv.Zoom != null) // Focus, Spicy: the current line steps forward, the rest back
                 {
-                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : 0.9, Spring.Smooth);
-                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleYProperty, near ? 1 : 0.9, Spring.Smooth);
+                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : IdleZoom, Spring.Smooth);
+                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleYProperty, near ? 1 : IdleZoom, Spring.Smooth);
                 }
             }
 
@@ -645,7 +666,7 @@ public class LyricsView : Grid
             {
                 var d = Math.Abs(k - cur);
                 var line = _lines[k];
-                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d, BlurStep * 5.465) * 1.6;
+                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d, _style == "Spicy" ? 5 : BlurStep * 5.465) * 1.6;
                 // an attached effect renders the line off-screen every frame even at radius 0: only lines that are blurred
                 // (or still un-blurring) carry it, and far lines are faint anyway
                 if (d > 8)
@@ -666,14 +687,22 @@ public class LyricsView : Grid
         if (DateTime.Now < _manualUntil) return;
         var dots = cur >= 0 && _lines[cur].DotGroup != null && _lines[cur].State == 1 ? _lines[cur] : null;
         var next = dots ?? _lines.LastOrDefault(l => l.Line != null && l.A <= t + Look) ?? _lines.FirstOrDefault(l => l.Line != null);
-        if (next == null || (next == _target && _manualUntil == DateTime.MinValue) || !next.Root.IsArrangeValid) return;
-        _target = next;
-        _manualUntil = DateTime.MinValue;
-        var to = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - ActualHeight / 2);
-        if (_snap) Motion.Set(_scroll, TranslateTransform.YProperty, to); // no swoop down from the top of the song
-        else Motion.Animate(_scroll, TranslateTransform.YProperty, to, Spring.Smooth);
-        _snap = false;
+        if (next == null || !next.Root.IsArrangeValid) return;
+        if (next != _target || _manualUntil != DateTime.MinValue)
+        {
+            _target = next;
+            _manualUntil = DateTime.MinValue;
+            _goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - ActualHeight / 2);
+            if (_snap) Motion.Set(_scroll, TranslateTransform.YProperty, _goal); // no swoop down from the top of the song
+            else if (_style != "Spicy") Motion.Animate(_scroll, TranslateTransform.YProperty, _goal, Spring.Smooth);
+            _snap = false;
+        }
+        if (_style != "Spicy" || Math.Abs(_goal - _scroll.Y) < 0.05) return;
+        // Spicy: an exponential approach, a fixed share of the way each frame whatever the frame rate
+        Motion.Set(_scroll, TranslateTransform.YProperty, _scroll.Y + (_goal - _scroll.Y) * (1 - Math.Exp(-dt * 1000 / 200)));
     }
+
+    double _goal;
 
     LineView? _neon;
 
@@ -788,6 +817,7 @@ public class LyricsView : Grid
         Move(w, v.s, v.y * _ls);
         if (w.Letters == null)
         {
+            Push(w, st == 1, dt);
             Fill(w, st == 0 ? -0.2 : st == 2 ? 1 : -0.2 + 1.2 * p);
             Glow(w, 4 + 2 * v.g, active ? Math.Min(v.g * 0.35, 1) : 0);
             return;
@@ -795,6 +825,7 @@ public class LyricsView : Grid
         var letters = w.Letters;
         var act = st == 1 ? Array.FindIndex(letters, l => t >= l.A && t < l.B) : -1;
         var ap = act >= 0 ? Prog(t, letters[act].A, letters[act].B) : 0;
+        var ramp = Math.Clamp(w.B - w.A + LetterEarly - LetterMin, 0, 1); // the glow of a long word grows in from 1 s to full at 2 s
         for (var k = 0; k < letters.Length; k++)
         {
             var l = letters[k];
@@ -817,9 +848,20 @@ public class LyricsView : Grid
             }
             var lv = Springs(l, s, y, g, null, visible ? dt : 10, SpicyK);
             Fill(l, gp);
-            Move(l, lv.s, lv.y * 2 * _ls);
-            Glow(l, 4 + 12 * lv.g, active ? Math.Min(lv.g * 1.85, 1) : 0);
+            Move(l, lv.s, lv.y * _ls);
+            Push(l, st == 1, visible ? dt : 10);
+            Glow(l, 4 + 8 * lv.g * ramp, active ? Math.Min(lv.g * 0.8 * ramp, 1) : 0);
         }
+    }
+
+    /// <summary>Syllables of a split word: the active one pushes away from the word's middle (its left half to the left, its right half to the right) and springs back.</summary>
+    static void Push(Part p, bool on, double dt)
+    {
+        if (double.IsNaN(p.Pos)) return;
+        p.X ??= new Sp(0, 1.45, 0.4);
+        p.X.G = on ? p.Pos * Spread * ((TextBlock)p.El).FontSize : 0;
+        var x = p.X.Step(dt);
+        if (Changed(ref p.Lx, x, 0.02)) p.Lift.X = x;
     }
 
     // springs (frequency Hz, damping ratio) for scale, lift, glow and opacity

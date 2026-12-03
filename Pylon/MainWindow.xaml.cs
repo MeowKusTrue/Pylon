@@ -158,6 +158,8 @@ public partial class MainWindow : Window
         ErrorLog.Show = text => Osd(text, 6);
         RemotePane.AvailabilityChanged += ApplyLayout;
         RemotePane.Closed += CloseOtherPlayer;
+        LyricsToolsBar.Children.Add(LyricsTools.StyleButton());
+        LyricsToolsBar.Children.Add(LyricsTools.OnlyButton(OpenLyricsWindow));
         Motion.AsleepChanged += WatchOtherPlayers;
         Scene.Cover = () => ArtFrame.IsVisible && ArtFrame.ActualWidth > 0 ? ArtFrame.TransformToVisual(Scene).TransformBounds(new Rect(ArtFrame.RenderSize)) : null;
         // the preview card's shadow reaches down over the bar; with a hit-testable popup window the pointer "left" the bar,

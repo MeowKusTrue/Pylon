@@ -200,6 +200,41 @@ public static class SpotifyApi
         path.Split('?', 2) is [_, var qs] ? qs.Split('&').Select(p => p.Split('=', 2)).Where(p => p.Length == 2).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1])) : [];
 }
 
+/// <summary>The two small buttons beside every lyrics view: the style popup (settings changed on the spot) and "Lyrics only".</summary>
+public static class LyricsTools
+{
+    static readonly string[] Keys = ["lyrics.style", "lyrics.font", "lyrics.color", "lyrics.translation"];
+
+    static Button Btn(string glyph, string tip) =>
+        new() { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
+
+    public static Button StyleButton()
+    {
+        var b = Btn("sliders-horizontal", "Style right here");
+        var list = new StackPanel();
+        var card = new Border { Child = list, Width = 340, Padding = new Thickness(18, 14, 18, 4), Margin = new Thickness(16), CornerRadius = new CornerRadius(10),
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 15, ShadowDepth = 8, Direction = 270, Opacity = 0.46 } };
+        card.SetResourceReference(Border.BackgroundProperty, "MenuBg");
+        var popup = new Popup { PlacementTarget = b, Placement = PlacementMode.Bottom, AllowsTransparency = true, StaysOpen = false, Child = card };
+        b.Click += (_, _) =>
+        {
+            if (popup.IsOpen) return;
+            list.Children.Clear();
+            foreach (var k in Keys) if (Settings.Find(k) is { } o) list.Children.Add(OptView.Row(o, 0, stacked: true));
+            popup.IsOpen = true;
+            Motion.Pop(card, dy: -10, scale: 0.95, origin: new Point(0.5, 0));
+        };
+        return b;
+    }
+
+    public static Button OnlyButton(Action open)
+    {
+        var b = Btn("microphone-stage", "Lyrics only");
+        b.Click += (_, _) => open();
+        return b;
+    }
+}
+
 /// <summary>
 /// The remote: while Pylon plays nothing and another app does (Spotify first, else Yandex Music, a browser…), the stage
 /// shows that app's song, cover and synced lyrics, with its play / pause, previous / next, shuffle, repeat and seeking,
@@ -241,6 +276,13 @@ public sealed class RemoteView : Grid
     GlobalSystemMediaTransportControlsSession? _hooked;
     List<SpotifyApi.Song> _next = [];
     string? _spotifyId;
+    readonly StackPanel _lyricTools = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+    readonly StackPanel _volRow = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
+    readonly VolumeBar _vol = new() { VerticalAlignment = VerticalAlignment.Center, AutomationMaximum = 100 };
+    readonly ToggleButton _volMute = new() { Tag = "speaker-high", Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(0, 0, 8, 0), ToolTip = L.T("Mute"), VerticalAlignment = VerticalAlignment.Center };
+    readonly Spectrum _viz = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 14), Opacity = 0.5 };
+    string? _proc;
+    long _audioAt;
 
     /// <summary>Another app is playing something this view can show.</summary>
     public bool HasSession => _session != null && _for != null;
@@ -267,6 +309,7 @@ public sealed class RemoteView : Grid
         bg.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "StageBg");
         Children.Add(bg);
         Children.Add(_backdrop);
+        Children.Add(_viz);
 
         _art = new Border { Width = 300, Height = 300, CornerRadius = new CornerRadius(12), ClipToBounds = true, Child = _cover, HorizontalAlignment = HorizontalAlignment.Center };
         _art.SetResourceReference(Border.BackgroundProperty, "BgB1");
@@ -294,7 +337,19 @@ public sealed class RemoteView : Grid
         var times = new Grid();
         times.Children.Add(_time);
         times.Children.Add(_length);
-        var left = _left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 360, Children = { _art, _app, _title, _artist, _seek, times, buttons } };
+        _volMute.Style = (Style)Application.Current.FindResource("IconButton");
+        _volMute.Click += (_, _) =>
+        {
+            if (_proc == null) return;
+            var muted = _volMute.IsChecked == true;
+            OtherAudio.Set(_proc, null, muted);
+            _vol.Muted = muted;
+            _volMute.Tag = muted ? "speaker-x" : "speaker-high";
+        };
+        _vol.Changed += v => { if (_proc != null) OtherAudio.Set(_proc, (float)v, null); };
+        _volRow.Children.Add(_volMute);
+        _volRow.Children.Add(_vol);
+        var left = _left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 360, Children = { _art, _app, _title, _artist, _seek, times, buttons, _volRow } };
 
         _lyricsTab = Tab("Lyrics", () => Show(_lyrics));
         _queueTab = Tab("Queue", () => Show(_queueScroll));
@@ -318,7 +373,9 @@ public sealed class RemoteView : Grid
         _lyrics.Clock = () => Now + (LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0);
         _lyrics.Seek += s => { s -= LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0; _position = s; _at = DateTime.UtcNow; _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks); };
         _lyrics.Margin = new Thickness(0, 12, 0, 0);
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Children = { _lyricsTab, _queueTab, _mixerTab } };
+        _lyricTools.Children.Add(LyricsTools.StyleButton());
+        _lyricTools.Children.Add(LyricsTools.OnlyButton(() => (Window.GetWindow(this) as MainWindow)?.OpenLyricsWindow()));
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Children = { _lyricsTab, _queueTab, _mixerTab, _lyricTools } };
         var right = new DockPanel();
         DockPanel.SetDock(tabs, Dock.Top);
         right.Children.Add(tabs);
@@ -342,7 +399,7 @@ public sealed class RemoteView : Grid
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, async (_, _) => await Refresh(), Dispatcher) { IsEnabled = false };
         _mixPoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => RefreshMixer(), Dispatcher) { IsEnabled = false };
         var tick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => ShowTime(), Dispatcher) { IsEnabled = false };
-        IsVisibleChanged += (_, _) => { tick.IsEnabled = IsVisible; _lyrics.Visibility = IsVisible && _lyricsTab.Tag is true ? Visibility.Visible : Visibility.Collapsed; };
+        IsVisibleChanged += (_, _) => { tick.IsEnabled = IsVisible; if (!IsVisible) { _viz.Active = _viz.Idle = false; AudioTap.TargetPid = 0; } _lyrics.Visibility = IsVisible && _lyricsTab.Tag is true ? Visibility.Visible : Visibility.Collapsed; };
     }
 
     Button Tab(string text, Action click)
@@ -355,6 +412,7 @@ public sealed class RemoteView : Grid
     void Show(UIElement page)
     {
         _lyricsTab.Tag = page == _lyrics;
+        _lyricTools.Visibility = page == _lyrics ? Visibility.Visible : Visibility.Collapsed;
         var animate = Motion.ByPointer && IsVisible && IsLoaded;
         foreach (var (tab, p) in new[] { (_lyricsTab, (UIElement)_lyrics), (_queueTab, _queueScroll), (_mixerTab, _mixerScroll) })
         {
@@ -435,6 +493,37 @@ public sealed class RemoteView : Grid
             r.Session = media.FirstOrDefault(m => m.App.Equals(r.App, StringComparison.OrdinalIgnoreCase)).Session;
             UpdateRow(r, audio);
         }
+        if (_session != null && _for != null) SyncAudio(true, audio);
+    }
+
+    /// <summary>The left column's volume and the visualizer follow the shown app's audio session; both are hidden while it has none.</summary>
+    void SyncAudio(bool on, Dictionary<string, (float Volume, bool Muted)>? audio = null)
+    {
+        string? app = null;
+        if (audio == null && on && Environment.TickCount64 - _audioAt < 2000) return; // the COM walk: on a change and every 2 s, not every poll
+        if (on && _session != null)
+        {
+            if (audio == null) { audio = OtherAudio.Apps(); _audioAt = Environment.TickCount64; }
+            string? aumid = null;
+            Try(() => aumid = _session.SourceAppUserModelId);
+            if (aumid != null) { var guess = ProcessOf(aumid); app = audio.Keys.FirstOrDefault(a => Same(a, guess)); }
+        }
+        _proc = app;
+        _volRow.Visibility = app != null ? Visibility.Visible : Visibility.Collapsed;
+        if (app != null)
+        {
+            var a = audio![app];
+            if (!_vol.IsMouseCaptured) _vol.Value = a.Volume;
+            _vol.Muted = a.Muted;
+            _volMute.IsChecked = a.Muted;
+            _volMute.Tag = a.Muted ? "speaker-x" : "speaker-high";
+        }
+        var viz = app != null && Spectrum.On && IsVisible;
+        _viz.Visibility = Spectrum.On ? Visibility.Visible : Visibility.Collapsed;
+        if (viz) AudioTap.TargetPid = OtherAudio.RootPid(app!); // before Active: the capture starts on the right process at once
+        _viz.Active = viz && _playing;
+        _viz.Idle = viz && !_playing;
+        if (!viz) AudioTap.TargetPid = 0;
     }
 
     MixRow AddRow(string app)
@@ -704,7 +793,7 @@ public sealed class RemoteView : Grid
             var session = Pick();
             _session = session;
             Hook(_poll.IsEnabled ? session : null);
-            if (session == null) { _for = null; Announce(); return; }
+            if (session == null) { _for = null; SyncAudio(false); Announce(); return; }
             var info = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
             (_position, _playing, _rate) = Position(session, Now, ref _updated);
@@ -716,8 +805,10 @@ public sealed class RemoteView : Grid
             _length0 = (timeline.EndTime - timeline.StartTime).TotalSeconds;
             _at = DateTime.UtcNow;
             var props = await session.TryGetMediaPropertiesAsync();
-            if (string.IsNullOrWhiteSpace(props.Title)) { _for = null; Announce(); return; }
+            if (string.IsNullOrWhiteSpace(props.Title)) { _for = null; SyncAudio(false); Announce(); return; }
             _app.Text = AppName(session.SourceAppUserModelId);
+            if ($"{props.Artist}|{props.Title}" != _for) _audioAt = 0;
+            SyncAudio(true);
             var key = $"{props.Artist}|{props.Title}";
             if (key == _for) return;
             _for = key;

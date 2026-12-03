@@ -119,6 +119,7 @@
                             <TextBlock.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="0" Opacity="0.55" Color="Black"/></TextBlock.Effect>
                         </TextBlock>
                         <local:LyricsView x:Name="LyricsPane" Grid.Column="1" Grid.RowSpan="2" Margin="40,-48,0,0" Visibility="Collapsed"/>
+                        <StackPanel x:Name="LyricsToolsBar" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-52,0,0" Visibility="Collapsed"/>
                     </Grid>
                     <!-- miniplayer: the line being sung and the next one over the bottom of the cover -->
                     <Border x:Name="MiniLyrics" VerticalAlignment="Bottom" Padding="14,28,14,12" Visibility="Collapsed" IsHitTestVisible="False">

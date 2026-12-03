@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -251,6 +252,7 @@ public sealed class LyricsOnlyWindow : Window
     readonly Image _cover = new() { Width = 56, Height = 56, Stretch = Stretch.UniformToFill };
     readonly TextBlock _title = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _artist = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly ToggleButton _pin;
     readonly Button _source = new() { Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     string? _for, _key;
     object? _shown;
@@ -291,9 +293,13 @@ public sealed class LyricsOnlyWindow : Window
         var head = new DockPanel { Margin = new Thickness(20, 16, 20, 8) };
         var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Margin = new Thickness(0, 0, 14, 0) };
         DockPanel.SetDock(art, Dock.Left);
-        DockPanel.SetDock(_source, Dock.Right);
+        _pin = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "push-pin", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Keep window above other windows"), IsChecked = Topmost, VerticalAlignment = VerticalAlignment.Center };
+        _pin.Click += (_, _) => { Topmost = _pin.IsChecked == true; Settings.Set("lyricswin.ontop", Topmost); };
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Children = { LyricsTools.StyleButton(), _pin, _source } };
+        _pin.Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(tools, Dock.Right);
         head.Children.Add(art);
-        head.Children.Add(_source);
+        head.Children.Add(tools);
         head.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } });
         var root = new DockPanel();
         DockPanel.SetDock(head, Dock.Top);
@@ -390,7 +396,7 @@ public sealed class LyricsOnlyWindow : Window
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
         var top = new MenuItem { Header = L.T("Keep window above other windows"), IsChecked = Topmost };
-        top.Click += (_, _) => { Topmost = !Topmost; Settings.Set("lyricswin.ontop", Topmost); };
+        top.Click += (_, _) => { Topmost = !Topmost; _pin.IsChecked = Topmost; Settings.Set("lyricswin.ontop", Topmost); };
         var full = new MenuItem { Header = L.T("Fullscreen"), InputGestureText = "F11", IsChecked = WindowStyle == WindowStyle.None };
         full.Click += (_, _) => ToggleFullscreen();
         menu.Items.Add(source);
