@@ -54,6 +54,10 @@ Check("video zoom: resize and pillarbox", Math.Abs(VideoZoom.Scale(1920, 1080, 6
 Check("video zoom: SAR", Math.Abs(VideoZoom.Scale(720, 576, 1024, 576, 64.0 / 45, 0, 200) - 2) < 0.0001);
 Check("video zoom: aspect overrides SAR", Math.Abs(VideoZoom.Scale(720, 576, 768, 576, 64.0 / 45, 4.0 / 3, 200) - 2) < 0.0001);
 Check("video zoom: no layout yet", VideoZoom.Scale(1920, 1080, 0, 720, 1, 0, 110) == 0);
+Check("mixer maps media sessions to processes", RemoteView.ProcessOf("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == "Spotify" && RemoteView.ProcessOf("chrome") == "chrome"
+    && RemoteView.ProcessOf("Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!App") == "msedge" && RemoteView.ProcessOf("MSEdge") == "msedge" && RemoteView.ProcessOf(@"C:\Tools\foobar2000.exe") == "foobar2000"
+    && RemoteView.ProcessOf("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") == "Microsoft.ZuneMusic" && RemoteView.ProcessOf("Contoso.Player_abc123!App") == "Player"
+    && !RemoteView.Same("WhatsApp", RemoteView.ProcessOf("Contoso.Player_abc123!App")) && !RemoteView.Same("chromium", "chrome") && RemoteView.Same("Spotify", "Spotify"));
 // Diagnostics must exist even when no video has been opened, including on a new profile.
 ErrorLog.Note("startup check", "music-only startup");
 Check("diagnostic log without video", File.ReadAllText(Path.Combine(Library.Dir, "errors.log")).Contains("music-only startup"));
@@ -124,6 +128,11 @@ Check("Spicy plain lyrics without timed Content", SpicyLyrics.Parse("""
 Check("Spicy null response is not lyrics", SpicyLyrics.Parse("{\"Body\":null}") == null);
 var lrc = Lyrics.ParseLrc("[00:01.00]Hello\n[00:01.00]Привет\n[00:04.00]Next\n", "l")!;
 Check("LRC bilingual", lrc.Lines.Length == 2 && lrc.Lines[0].Translation == "Привет" && lrc.Lines[0].End == 4, $"{lrc.Lines[0].Start}-{lrc.Lines[0].End}");
+Check("lyrics match scoring", Lyrics.Score("Song (feat. X) [2011 Remaster]", "Artist, X", 200, "Song", ["Artist"], 200.2) == 20
+    && Lyrics.Score("Song", "Artist", 200, "Song", ["Other Band"], 200) < 0
+    && Lyrics.Score("Song", "Artist", 200, "Song", ["Artist"], 206) < 0
+    && Lyrics.Score("Song", "Artist", 0, "Song", ["Artist"], 0) == 21
+    && Lyrics.Extras.Replace("Song - Remastered 2020", "") == "Song");
 
 // ── names: untagged files are named from "Artist - Title"; iTunes' Latin spelling of a Cyrillic artist still matches
 Check("name from file", Library.FromFileName(@"C:\m\01. Лолита - Ориентация Север.mp3", "01. Лолита - Ориентация Север.mp3") == ("Ориентация Север", "Лолита")

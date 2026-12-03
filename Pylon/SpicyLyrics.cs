@@ -30,7 +30,7 @@ public static class SpicyLyrics
     public static bool Enabled => Key.Length > 0;
 
     /// <summary>The Spicy Lyrics JSON for the track (raw, for the cache), or null.</summary>
-    public static async Task<string?> FetchAsync(string path, string title, string artist, double duration, string tags, CancellationToken cancel = default)
+    public static async Task<string?> FetchAsync(string path, string title, string artist, double duration, string tags, CancellationToken cancel = default, string? album = null)
     {
         var linked = SpotifyLink.Match(tags) is { Success: true } m ? m.Groups[1].Value : LinkInFile(path);
         var tried = new HashSet<string>(StringComparer.Ordinal);
@@ -52,6 +52,9 @@ public static class SpicyLyrics
             return null;
         }
         if (linked != null && await TryIds([linked]) is { } tagged) return tagged;
+        try { if (await TryIds(await SearchIdsAsync(title, artist, album, duration, cancel)) is { } searched) return searched; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        { cancel.ThrowIfCancellationRequested(); lookupError = e; }
         foreach (var (queryTitle, queryArtist) in Queries(title, artist))
         {
             string[] ids;
@@ -69,7 +72,36 @@ public static class SpicyLyrics
         return null;
     }
 
-    static readonly Regex Extras = new(@"\s*[\(\[][^\)\]]*[\)\]]|\s+(feat\.?|ft\.?|featuring)\s.*$|\s+-\s+(remaster|live|radio edit|single version).*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    /// <summary>Spicy's own track search: ids of the best-scored hits (with their other releases), cleaned name tried first.</summary>
+    static async Task<string[]> SearchIdsAsync(string title, string artist, string? album, double duration, CancellationToken cancel)
+    {
+        if (string.IsNullOrWhiteSpace(artist)) return [];
+        var cleanTitle = Lyrics.Extras.Replace(title, "").Trim();
+        foreach (var (queryTitle, queryArtist, queryAlbum) in new[] { (cleanTitle, Lyrics.FirstArtist(artist), album), (title, artist, (string?)null) }.Distinct())
+        {
+            if (queryTitle.Length == 0) continue;
+            var query = $"title={Uri.EscapeDataString(queryTitle)}&artist={Uri.EscapeDataString(queryArtist)}&limit=5"
+                + (string.IsNullOrWhiteSpace(queryAlbum) ? "" : "&album=" + Uri.EscapeDataString(queryAlbum))
+                + (duration > 0 ? "&duration=" + Math.Round(duration).ToString(CultureInfo.InvariantCulture) : "");
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.spicylyrics.org/v1/tracks/search?" + query);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
+            using var res = await Http.SendAsync(req, cancel);
+            if ((int)res.StatusCode >= 500 || res.StatusCode == System.Net.HttpStatusCode.TooManyRequests) res.EnsureSuccessStatusCode();
+            if (!res.IsSuccessStatusCode) continue;
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cancel));
+            if (!doc.RootElement.TryGetProperty("Body", out var body) || body.ValueKind != JsonValueKind.Object
+                || !body.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) continue;
+            string[] ids = [.. results.EnumerateArray()
+                .Select(r => (Hit: r, Score: Lyrics.Score(title, artist, duration, Str(r, "title") ?? "",
+                    r.TryGetProperty("artists", out var a) && a.ValueKind == JsonValueKind.Array ? [.. a.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "")] : [],
+                    Num(r, "duration") ?? 0)))
+                .Where(x => x.Score >= 0).OrderByDescending(x => x.Score)
+                .SelectMany(x => new[] { Str(x.Hit, "id") }.Concat(x.Hit.TryGetProperty("variants", out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(y => Str(y, "id")) : []))
+                .OfType<string>().Distinct().Take(8)];
+            if (ids.Length > 0) return ids;
+        }
+        return [];
+    }
 
     /// <summary>
     /// ListenBrainz Labs maps artist + title to Spotify ids (no key); up to eight, most relevant first. Tags often say more
@@ -98,9 +130,8 @@ public static class SpicyLyrics
         artist = Regex.Replace(artist, @"\s+", " ").Trim();
         if (title.Length == 0 || artist.Length == 0) yield break;
         yield return (title, artist);
-        var cleanTitle = Extras.Replace(title, "").Trim();
-        // Keep names such as AC/DC intact; only explicit collaborator separators are relaxed.
-        var firstArtist = Regex.Split(artist, @",|;|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x|и|and)\s+", RegexOptions.IgnoreCase)[0].Trim();
+        var cleanTitle = Lyrics.Extras.Replace(title, "").Trim();
+        var firstArtist = Lyrics.FirstArtist(artist);
         if (cleanTitle.Length > 0 && cleanTitle != title) yield return (cleanTitle, artist);
         if (firstArtist.Length > 0 && firstArtist != artist)
         {
@@ -164,7 +195,7 @@ public static class SpicyLyrics
             // Search relevance alone is not enough: reject different titles/artists and incompatible versions.
             static string Name(string value) => new(value.Normalize(NormalizationForm.FormKC).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
             var ids = items.Where(t => Off(t) <= 4 && (query.StartsWith("isrc:", StringComparison.Ordinal)
-                    || Name(Extras.Replace(t.GetProperty("name").GetString() ?? "", "")) == Name(Extras.Replace(title, ""))
+                    || Name(Lyrics.Extras.Replace(t.GetProperty("name").GetString() ?? "", "")) == Name(Lyrics.Extras.Replace(title, ""))
                     && t.GetProperty("artists").EnumerateArray().Any(a => Queries(title, artist).Any(q => Name(a.GetProperty("name").GetString() ?? "") == Name(q.Artist)))))
                 .OrderBy(Off).Select(t => t.GetProperty("id").GetString()).OfType<string>().Distinct().ToArray();
             if (ids.Length > 0) return ids;

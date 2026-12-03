@@ -72,7 +72,7 @@ public class LyricsView : Grid
         DScale = Curve((0, 0.75), (0.7, 1.05), (1, 1)), DLift = Curve((0, 0), (0.9, -0.12), (1, 0)), DGlow = Curve((0, 0), (0.6, 1), (1, 1)), DOp = Curve((0, 0.35), (0.6, 1), (1, 1)),
         JScale = Curve((0, 1), (0.15, 1.1), (0.6, 1.02), (1, 1)), JLift = Curve((0, 0), (0.15, -0.14), (0.6, -0.03), (1, 0));
 
-    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.25, Look = 0.3;
+    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.25, Look = 0.3, Lead = 0.1;
     const double Sung = 0.85, Unsung = 0.5, BgSung = 0.6, BgUnsung = 0.3; // fill alphas
 
     readonly StackPanel _stack = new();
@@ -196,13 +196,15 @@ public class LyricsView : Grid
     {
         if (_doc is not { Synced: true } doc) return (null, null);
         var lines = doc.Lines;
-        var i = Array.FindLastIndex(lines, l => l.Start <= t + 0.1);
+        var i = Array.FindLastIndex(lines, l => l.Start <= t + Lead);
         var now = i >= 0 && t < Math.Max(lines[i].End, lines[i].Start + 2) + 1.5 ? lines[i] : null;
         var next = i + 1 < lines.Length ? lines[i + 1].Text : null;
         return (now, next);
     }
 
     public bool HasLyrics => _doc != null;
+    internal LyricsDoc? Doc => _doc;
+    internal string Message => _message.Text;
 
     /// <summary>Light mode switched: the blur of every line is worked out again on the next frame.</summary>
     public void Reblur() => _blurFor = -2;
@@ -584,7 +586,7 @@ public class LyricsView : Grid
     void Update()
     {
         if (_doc == null || Clock == null) return;
-        var t = Clock();
+        var t = Clock() + Lead;
         var now = _clock.Elapsed.TotalSeconds;
         var dt = Math.Min(0.25, now - _lastFrame);
         _lastFrame = now;

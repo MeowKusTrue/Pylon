@@ -3018,7 +3018,7 @@ public partial class MainWindow : Window
             if (DialogWindow.AskName(this, "Import from Spotify", "Playlist, album or track link", "Copy it in Spotify: Share → Copy link. Songs you have play from disk, the rest from YouTube.", "https://open.spotify.com/playlist/…") is { } link)
                 ImportSpotify(link);
         }),
-        Item("Lyrics for Spotify", "microphone-stage-duotone", null, () => { if (OwnedWindows.OfType<SpotifyLyricsWindow>().FirstOrDefault() is { } open) open.Activate(); else new SpotifyLyricsWindow(this).Show(); }),
+        Item("Lyrics only", "microphone-stage-duotone", KeyOf("lyricswindow"), OpenLyricsWindow),
         _party != null ? Item("Leave Watch Party", "users-three-duotone", null, LeaveParty, check: true)
             : _hosting ? Sub("Watch Together", "users-three-duotone", PartyMenu())
             : Item("Watch Together…", "users-three-duotone", null, WatchTogether),

@@ -318,7 +318,7 @@ public class VolumeBar : AccessibleRange
     void Set(MouseEventArgs e)
     {
         Value = Math.Clamp((e.GetPosition(this).X - 1.5) / 86, 0, 1);
-        ToolTip = $"{Math.Round(Value * 125)}%";
+        ToolTip = $"{Math.Round(Value * AutomationMaximum)}%";
         Changed?.Invoke(Value);
     }
 
@@ -329,7 +329,7 @@ public class VolumeBar : AccessibleRange
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         Value = Math.Clamp(Value + Math.Sign(e.Delta) * 0.04, 0, 1);
-        ToolTip = $"{Math.Round(Value * 125)}%";
+        ToolTip = $"{Math.Round(Value * AutomationMaximum)}%";
         Changed?.Invoke(Value);
         e.Handled = true;
     }

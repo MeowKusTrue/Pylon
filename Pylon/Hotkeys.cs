@@ -70,6 +70,7 @@ public static class Hotkeys
         new("subdelaydown", "Subtitles", "Decrease subtitle delay", "G", w => w.ShiftSubtitleDelay(-0.1)),
         new("lyricslater", "Subtitles", "Lyrics later", "Shift+G", w => w.NudgeLyrics(-0.25)),
         new("lyricssooner", "Subtitles", "Lyrics sooner", "Shift+H", w => w.NudgeLyrics(+0.25)),
+        new("lyricswindow", "Subtitles", "Lyrics only", "", w => w.OpenLyricsWindow()),
 
         new("aspect", "Video", "Cycle aspect ratio", "A", w => w.CycleAspect()),
         new("crop", "Video", "Cycle crop", "C", w => w.CycleCrop()),

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -237,49 +238,95 @@ public static class Deezer
 }
 
 /// <summary>
-/// "Lyrics for Spotify": a window with the Spicy-style lyrics of what the Spotify app on this PC is playing. The track and
-/// its position come from Windows' media sessions (what the volume flyout shows); a click on a line seeks Spotify.
+/// "Lyrics only": a window with the Spicy-style lyrics of what plays: Pylon itself (the lyrics pane's text and clock), or
+/// another app through Windows' media sessions (what the volume flyout shows). Auto follows whichever plays; a click on a
+/// line seeks the source.
 /// </summary>
-public sealed class SpotifyLyricsWindow : Window
+public sealed class LyricsOnlyWindow : Window
 {
     GlobalSystemMediaTransportControlsSession? _session;
     GlobalSystemMediaTransportControlsSessionManager? _manager;
+    readonly MainWindow _main;
     readonly LyricsView _lyrics = new();
     readonly Image _cover = new() { Width = 56, Height = 56, Stretch = Stretch.UniformToFill };
     readonly TextBlock _title = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _artist = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
-    string? _for;
-    double _position;          // seconds at _at
+    readonly Button _source = new() { Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    string? _for, _key;
+    object? _shown;
+    bool _own;
+    double _position, _rate = 1;          // seconds at _at
     DateTime _at;
-    bool _playing;
+    bool _playing, _busy, _again;
+    DateTimeOffset _updated;
+    GlobalSystemMediaTransportControlsSession? _hooked;
+    WindowState _before;
     readonly DispatcherTimer _poll;
 
-    public SpotifyLyricsWindow(Window owner)
+    static string Source => Settings.Str("lyricswin.source") is { Length: > 0 } s ? s : "auto";
+    double Offset => _key != null ? Library.Data.LyricOffsets.GetValueOrDefault(_key) : 0;
+    double Now => _position + (_playing ? (DateTime.UtcNow - _at).TotalSeconds * _rate : 0);
+
+    public LyricsOnlyWindow(MainWindow owner)
     {
-        Owner = owner;
-        Title = L.T("Lyrics for Spotify");
+        _main = owner;
+        EventHandler close = (_, _) => Close();
+        owner.Closed += close;
+        Title = L.T("Lyrics only");
         Width = 560;
         Height = 760;
+        var b = Settings.Str("lyricswin.bounds").Split(',').Select(x => double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
+        if (b.Length == 5 && !b.Any(double.IsNaN) && Rect.Intersect(new Rect(b[0], b[1], b[2], b[3]), new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight)) is { Width: >= 50, Height: >= 50 })
+        {
+            (WindowStartupLocation, Left, Top, Width, Height) = (WindowStartupLocation.Manual, b[0], b[1], b[2], b[3]);
+            if (b[4] == 1) WindowState = WindowState.Maximized;
+        }
+        Topmost = Settings.Bool("lyricswin.ontop");
         FontFamily = (FontFamily)Application.Current.FindResource("Inter");
         SetResourceReference(BackgroundProperty, "StageBg");
         _title.SetResourceReference(TextBlock.ForegroundProperty, "FgA0");
         _artist.SetResourceReference(TextBlock.ForegroundProperty, "FgA2");
+        _source.SetResourceReference(StyleProperty, "SecondaryButton");
+        _source.Click += (_, _) => _ = ShowMenu();
         var head = new DockPanel { Margin = new Thickness(20, 16, 20, 8) };
         var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Margin = new Thickness(0, 0, 14, 0) };
         DockPanel.SetDock(art, Dock.Left);
+        DockPanel.SetDock(_source, Dock.Right);
         head.Children.Add(art);
+        head.Children.Add(_source);
         head.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } });
         var root = new DockPanel();
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
         root.Children.Add(_lyrics);
         Content = root;
-        _lyrics.Clock = () => _position + (_playing ? (DateTime.UtcNow - _at).TotalSeconds : 0);
-        _lyrics.Seek += s => _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks);
-        _lyrics.ShowMessage(L.T("Start something in Spotify…"));
-        // sessions come and go (Spotify restarted); a slow poll keeps up without event plumbing for every case
+        _lyrics.Clock = () => _own ? _main.LyricsClock() : Now + Offset;
+        PreviewKeyDown += (_, e) =>
+        {
+            var a = Hotkeys.Match(Hotkeys.FromEvent(e));
+            if (e.Key == Key.F11 || e.Key == Key.Escape && WindowStyle == WindowStyle.None) ToggleFullscreen();
+            else if (a is { Id: "play" }) TogglePlay();
+            else if (_key != null && a is { Id: "lyricslater" or "lyricssooner" }) _main.NudgeLyrics(a.Id == "lyricssooner" ? +0.25 : -0.25, _key);
+            else return;
+            e.Handled = true;
+        };
+        MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left) ToggleFullscreen(); };
+        MouseRightButtonUp += (_, e) => { e.Handled = true; _ = ShowMenu(); };
+        _lyrics.Seek += s =>
+        {
+            if (_own) { _main.SeekLyrics(s); return; }
+            s -= Offset;
+            (_position, _at) = (s, DateTime.UtcNow);
+            _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks);
+        };
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Refresh(), Dispatcher);
-        Closed += (_, _) => _poll.Stop();
+        Closing += (_, _) =>
+        {
+            var r = WindowState == WindowState.Normal && WindowStyle != WindowStyle.None ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            var max = (WindowStyle == WindowStyle.None ? _before : WindowState) == WindowState.Maximized ? 1 : 0;
+            if (!r.IsEmpty) Settings.Set("lyricswin.bounds", FormattableString.Invariant($"{r.Left},{r.Top},{r.Width},{r.Height},{max}"));
+        };
+        Closed += (_, _) => { _poll.Stop(); Hook(null); owner.Closed -= close; };
         // a dark title bar to match (Windows 10 2004+ / 11)
         SourceInitialized += (_, _) =>
         {
@@ -291,31 +338,138 @@ public sealed class SpotifyLyricsWindow : Window
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-    async Task Refresh()
+    void ToggleFullscreen()
     {
+        var full = WindowStyle != WindowStyle.None;
+        if (full) _before = WindowState;
+        WindowState = WindowState.Normal;
+        WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        WindowState = full ? WindowState.Maximized : _before;
+    }
+
+    void Hook(GlobalSystemMediaTransportControlsSession? s)
+    {
+        if (ReferenceEquals(s, _hooked)) return;
+        try { if (s != null && _hooked != null && s.SourceAppUserModelId == _hooked.SourceAppUserModelId) return; }
+        catch (System.Runtime.InteropServices.COMException) { }
+        try { if (_hooked != null) { _hooked.TimelinePropertiesChanged -= Changed; _hooked.PlaybackInfoChanged -= Changed; _hooked.MediaPropertiesChanged -= Changed; } }
+        catch (System.Runtime.InteropServices.COMException) { }
+        _hooked = s;
+        _updated = default;
+        try { if (s != null) { s.TimelinePropertiesChanged += Changed; s.PlaybackInfoChanged += Changed; s.MediaPropertiesChanged += Changed; } }
+        catch (System.Runtime.InteropServices.COMException) { }
+    }
+
+    void Changed<T>(GlobalSystemMediaTransportControlsSession s, T e) => Dispatcher.InvokeAsync(Refresh, DispatcherPriority.Background);
+
+    void TogglePlay()
+    {
+        if (_own) { _main.TogglePlay(); return; }
+        if (_session == null) return;
+        (_position, _playing, _at) = (Now, !_playing, DateTime.UtcNow);
+        _ = _session.TryTogglePlayPauseAsync();
+    }
+
+    async Task ShowMenu()
+    {
+        var menu = new ContextMenu { PlacementTarget = _source };
+        var source = new MenuItem { Header = L.T("Lyrics source") };
+        void Add(string header, string value)
+        {
+            var mi = new MenuItem { Header = header, IsChecked = Source == value };
+            mi.Click += (_, _) => { Settings.Set("lyricswin.source", value); _ = Refresh(); };
+            source.Items.Add(mi);
+        }
+        Add(L.T("Auto"), "auto");
+        Add("Pylon", "pylon");
         try
         {
             _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            _session = _manager.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.Contains("Spotify", StringComparison.OrdinalIgnoreCase));
-            if (_session == null) { _for = null; _lyrics.ShowMessage(L.T("Spotify isn't playing on this computer.")); return; }
-            var timeline = _session.GetTimelineProperties();
-            var info = _session.GetPlaybackInfo();
-            _playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            // Spotify reports its position only on changes: carry it on from when it was reported
-            _position = timeline.Position.TotalSeconds + (_playing ? (DateTime.UtcNow - timeline.LastUpdatedTime.UtcDateTime).TotalSeconds : 0);
+            foreach (var s in _manager.GetSessions().Where(s => !s.SourceAppUserModelId.Contains("Pylon", StringComparison.OrdinalIgnoreCase)))
+                Add(RemoteView.AppName(s.SourceAppUserModelId), s.SourceAppUserModelId);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
+        var top = new MenuItem { Header = L.T("Keep window above other windows"), IsChecked = Topmost };
+        top.Click += (_, _) => { Topmost = !Topmost; Settings.Set("lyricswin.ontop", Topmost); };
+        var full = new MenuItem { Header = L.T("Fullscreen"), InputGestureText = "F11", IsChecked = WindowStyle == WindowStyle.None };
+        full.Click += (_, _) => ToggleFullscreen();
+        menu.Items.Add(source);
+        menu.Items.Add(top);
+        menu.Items.Add(full);
+        menu.IsOpen = true;
+    }
+
+    void ShowLyrics(object state)
+    {
+        if (Equals(state, _shown)) return;
+        _shown = state;
+        if (state is LyricsDoc doc) _lyrics.Show(doc);
+        else _lyrics.ShowMessage((string)state);
+    }
+
+    void ShowTrack(string title, string? artist, ImageSource? cover)
+    {
+        _title.Text = title;
+        _artist.Text = artist ?? "";
+        if (_cover.Source == cover) return;
+        _cover.Source = cover;
+        _lyrics.SetCover(cover as BitmapSource);
+    }
+
+    async Task Refresh()
+    {
+        if (_busy) { _again = true; return; }
+        _busy = true;
+        try { do { _again = false; await RefreshOnce(); } while (_again && _poll.IsEnabled); }
+        finally { _busy = false; }
+    }
+
+    async Task RefreshOnce()
+    {
+        try
+        {
+            var src = Source;
+            var own = src == "pylon" || src == "auto" && _main.PlaysNow;
+            GlobalSystemMediaTransportControlsSession? session = null;
+            if (!own)
+            {
+                _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                session = src == "auto" ? RemoteView.Pick(_manager, _own ? null : _session?.SourceAppUserModelId)
+                    : _manager.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId == src);
+                own = session == null && src == "auto" && _main.CurrentPath != null;
+            }
+            _own = own;
+            _session = session;
+            Hook(_poll.IsEnabled ? session : null);
+            _source.Content = (src == "auto" ? L.T("Auto") + " · " : "") + (own ? "Pylon" : session != null ? RemoteView.AppName(session.SourceAppUserModelId) : src == "pylon" ? "Pylon" : "—");
+            if (own)
+            {
+                _key = _main.CurrentPath;
+                _for = "pylon:" + _key;
+                if (_key == null) { ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
+                var (title, artist) = _main.LyricsTrack;
+                ShowTrack(title, artist, _main.ArtImage.Source);
+                ShowLyrics((object?)_main.LyricsDocNow ?? L.T(_main.LyricsPane.Message == L.T("Looking for lyrics…") ? "Looking for lyrics…" : "No lyrics for this track."));
+                return;
+            }
+            if (session == null) { _for = _key = null; ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
+            var timeline = session.GetTimelineProperties();
+            (_position, _playing, _rate) = RemoteView.Position(session, Now, ref _updated);
             _at = DateTime.UtcNow;
-            var props = await _session.TryGetMediaPropertiesAsync();
+            var props = await session.TryGetMediaPropertiesAsync();
+            if (string.IsNullOrWhiteSpace(props.Title)) { _for = _key = null; ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
             var key = $"{props.Artist}|{props.Title}";
-            if (key == _for || string.IsNullOrWhiteSpace(props.Title)) return;
-            _for = key;
-            _title.Text = props.Title;
-            _artist.Text = props.Artist;
-            _cover.Source = await Thumbnail(props);
-            _lyrics.ShowMessage(L.T("Looking for lyrics…"));
-            var doc = await Lyrics.FindAsync("spotify://now", props.Title, props.Artist, props.AlbumTitle, timeline.EndTime.TotalSeconds);
+            if (key == _for) return;
+            (_for, _key) = (key, "remote://" + key);
+            _updated = default;
+            if (!_playing) _position = timeline.Position.TotalSeconds;
+            var thumb = await Thumbnail(props);
             if (_for != key) return;
-            if (doc != null) _lyrics.Show(doc);
-            else _lyrics.ShowMessage(L.T("No lyrics for this track."));
+            ShowTrack(props.Title, props.Artist, thumb);
+            ShowLyrics(L.T("Looking for lyrics…"));
+            var doc = await Lyrics.FindAsync(_key, props.Title, props.Artist, props.AlbumTitle, timeline.EndTime.TotalSeconds);
+            if (_for != key) return;
+            ShowLyrics((object?)doc ?? L.T("No lyrics for this track."));
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
     }

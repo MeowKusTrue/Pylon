@@ -675,11 +675,12 @@ sealed unsafe class WasapiOutput : IDisposable
     }
 
     [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ISimpleAudioVolume
+    internal interface ISimpleAudioVolume
     {
         void SetMasterVolume(float level, ref Guid context);
         void GetMasterVolume(out float level);
         void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
+        void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
     [ComImport, Guid("CD63314F-3FBA-4A1B-812C-EF96358728E7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

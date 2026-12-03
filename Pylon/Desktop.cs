@@ -148,28 +148,81 @@ public static class OtherAudio
 {
     public static bool Playing()
     {
+        var playing = false;
+        Each((_, session) => { ((IAudioMeterInformation)session).GetPeakValue(out var peak); return playing = peak > 0.01f; });
+        return playing;
+    }
+
+    public static Dictionary<string, (float Volume, bool Muted)> Apps()
+    {
+        var apps = new Dictionary<string, (float, bool)>(StringComparer.OrdinalIgnoreCase);
+        Names.Clear();
+        Each((pid, session) =>
+        {
+            if (Name(pid) is not { } name || apps.ContainsKey(name)) return false;
+            var v = (WasapiOutput.ISimpleAudioVolume)session;
+            v.GetMasterVolume(out var level);
+            v.GetMute(out var muted);
+            apps[name] = (level, muted);
+            return false;
+        });
+        return apps;
+    }
+
+    public static void Set(string app, float? volume, bool? mute)
+    {
+        var context = Guid.Empty;
+        Each((pid, session) =>
+        {
+            if (!string.Equals(Name(pid), app, StringComparison.OrdinalIgnoreCase)) return false;
+            var v = (WasapiOutput.ISimpleAudioVolume)session;
+            if (volume is { } level) v.SetMasterVolume(level, ref context);
+            if (mute is { } m) v.SetMute(m, ref context);
+            return false;
+        });
+    }
+
+    static readonly Dictionary<uint, string?> Names = [];
+
+    static string? Name(uint pid)
+    {
+        if (Names.TryGetValue(pid, out var cached)) return cached;
+        try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); return Names[pid] = p.ProcessName; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return Names[pid] = null; }
+    }
+
+    static void Each(Func<uint, IAudioSessionControl2, bool> visit)
+    {
+        var com = new List<object>();
         try
         {
             var devices = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            com.Add(devices);
             devices.GetDefaultAudioEndpoint(0 /*render*/, 1 /*multimedia*/, out var device);
+            com.Add(device);
             var iid = typeof(IAudioSessionManager2).GUID;
             device.Activate(ref iid, 23 /*CLSCTX_ALL*/, IntPtr.Zero, out var manager);
+            com.Add(manager);
             ((IAudioSessionManager2)manager).GetSessionEnumerator(out var sessions);
+            com.Add(sessions);
             sessions.GetCount(out var count);
             var me = (uint)Environment.ProcessId;
             for (var i = 0; i < count; i++)
             {
-                sessions.GetSession(i, out var session);
-                if (session.IsSystemSoundsSession() == 0) continue; // S_OK: the Windows sounds
-                session.GetProcessId(out var pid);
-                if (pid == me || pid == 0) continue;
-                ((IAudioMeterInformation)session).GetPeakValue(out var peak);
-                if (peak > 0.01f) return true;
+                try
+                {
+                    sessions.GetSession(i, out var session);
+                    com.Add(session);
+                    if (session.IsSystemSoundsSession() == 0) continue; // S_OK: the Windows sounds
+                    session.GetProcessId(out var pid);
+                    if (pid == me || pid == 0) continue;
+                    if (visit(pid, session)) return;
+                }
+                catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException) { }
             }
         }
-        catch (COMException) { }
-        catch (InvalidCastException) { }
-        return false;
+        catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException) { }
+        finally { foreach (var o in com) Marshal.ReleaseComObject(o); }
     }
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }

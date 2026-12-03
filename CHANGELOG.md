@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.2.0
+
+<!-- ru -->
+- Тексты песен находятся заметно чаще: Spicy Lyrics теперь ищет по названию и артисту, а не только по Spotify ID; названия очищаются от «feat.», «Remastered», скобок; кандидаты сверяются по названию, артисту и длительности. Новый запасной источник — NetEase.
+- Текст для Spotify и других плееров больше не сбивается: учитывается скорость, пауза не откатывает строку назад, пауза и перемотка в плеере подхватываются сразу. Сдвиг текста теперь работает и для другого плеера и запоминается для каждого трека.
+- Окно «Только текст»: текст из Pylon или любого играющего приложения (авто или на выбор), полный экран по F11, поверх всех окон.
+- Микшер в «Управлении другим плеером»: громкость и звук каждого приложения, управление каждым плеером и скоростью, общий пуск/пауза для группы, «Только этот» и пресеты громкостей.
+
+<!-- en -->
+- Lyrics are found much more often: Spicy Lyrics now searches by title and artist, not only by Spotify ID; titles are cleaned of "feat.", "Remastered" and brackets; candidates are checked by title, artist and length. NetEase is a new fallback source.
+- Lyrics for Spotify and other players stay in sync: playback speed is respected, pausing no longer jumps a line back, and pause and seeking in the player are picked up at once. Lyrics timing can now be shifted for another player too and is remembered per track.
+- "Lyrics only" window: lyrics from Pylon or any playing app (automatic or chosen), full screen with F11, always on top.
+- Mixer in "Control Another Player": volume and mute per app, transport and speed for each player, group play/pause, "Only this one" and volume presets.
+
 ## 2.1.8
 
 <!-- ru -->

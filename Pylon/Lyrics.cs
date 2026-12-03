@@ -67,7 +67,7 @@ public static class Lyrics
         var key = Key(title, artist, album, duration);
         var cached = Path.Combine(CacheDir, key + ".lrc");
         var spicyCache = Path.Combine(CacheDir, key + ".spicy.json");
-        var spicyMiss = Path.Combine(CacheDir, key + ".spicy4.none"); // Spicy has nothing for it: don't ask again
+        var spicyMiss = Path.Combine(CacheDir, key + ".spicy5.none"); // Spicy has nothing for it: don't ask again
         // a cache cut short (killed mid-write) threw here, in an async void, and closed the player whenever the song came up:
         // now it's fetched again and overwritten below
         if (File.Exists(spicyCache))
@@ -80,7 +80,7 @@ public static class Lyrics
             try
             {
                 Directory.CreateDirectory(CacheDir);
-                if (await SpicyLyrics.FetchAsync(path, title, artist ?? "", duration, tags, cancel) is { } json && SpicyLyrics.Parse(json) is { } doc)
+                if (await SpicyLyrics.FetchAsync(path, title, artist ?? "", duration, tags, cancel, album) is { } json && SpicyLyrics.Parse(json) is { } doc)
                 {
                     await WriteCacheAsync(spicyCache, json, cancel);
                     return doc;
@@ -89,14 +89,21 @@ public static class Lyrics
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or KeyNotFoundException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); failure(); } // offline etc.: LRCLIB below, retry next time
         if (File.Exists(cached)) return Parse(await File.ReadAllTextAsync(cached, cancel), "LRCLIB");
-        if (!Settings.Bool("lyrics.online") || string.IsNullOrWhiteSpace(artist)) return null;
+        var neteaseCached = Path.Combine(CacheDir, key + ".netease.lrc");
+        if (File.Exists(neteaseCached)) return Parse(await File.ReadAllTextAsync(neteaseCached, cancel), "NetEase");
+        var linesMiss = Path.Combine(CacheDir, key + ".lines.none");
+        if (!Settings.Bool("lyrics.online") || string.IsNullOrWhiteSpace(artist)
+            || File.Exists(linesMiss) && DateTime.UtcNow - File.GetLastWriteTimeUtc(linesMiss) < TimeSpan.FromDays(7)) return null;
         try
         {
-            var lrc = await FromLrclib(title, artist!, album, duration, cancel);
-            if (lrc == null) return null;
             Directory.CreateDirectory(CacheDir);
-            await WriteCacheAsync(cached, lrc, cancel);
-            return Parse(lrc, "LRCLIB");
+            if (await LineLyrics(title, artist!, album, duration, cancel) is not (var lrc, var source, var complete))
+            {
+                await WriteCacheAsync(linesMiss, "", cancel);
+                return null;
+            }
+            if (complete) await WriteCacheAsync(source == "NetEase" ? neteaseCached : cached, lrc, cancel);
+            return Parse(lrc, source);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException) { cancel.ThrowIfCancellationRequested(); failure(); return null; }
     }
@@ -148,30 +155,133 @@ public static class Lyrics
                 }
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); spicyFailed = true; failure(); }
-            if (await FromLrclib(queryTitle, queryArtist, null, duration, cancel) is not { } lrc) return null;
+            if (await LineLyrics(queryTitle, queryArtist, null, 0, cancel) is not (var lrc, var source, var complete)) return null;
             File.Delete(Path.Combine(CacheDir, key + ".spicy.json")); // the old pick was wrong
-            if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy4.none"), "", cancel);
-            await WriteCacheAsync(Path.Combine(CacheDir, key + ".lrc"), lrc, cancel);
-            return Parse(lrc, "LRCLIB");
+            File.Delete(Path.Combine(CacheDir, key + ".lrc"));
+            File.Delete(Path.Combine(CacheDir, key + ".netease.lrc"));
+            File.Delete(Path.Combine(CacheDir, key + ".lines.none"));
+            if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy5.none"), "", cancel);
+            if (complete) await WriteCacheAsync(Path.Combine(CacheDir, key + (source == "NetEase" ? ".netease.lrc" : ".lrc")), lrc, cancel);
+            return Parse(lrc, source);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); failure(); return null; }
     }
 
-    /// <summary>Exact match first (LRCLIB tolerates ±2 s), then search: the synced version closest in length wins.</summary>
+    /// <summary>
+    /// LRCLIB, then NetEase when LRCLIB has no synced lyrics. Source is "LRCLIB" or "NetEase"; Complete = no source failed,
+    /// so the pick may be cached. Null = nothing anywhere; throws when nothing was found and a source failed.
+    /// </summary>
+    static async Task<(string Text, string Source, bool Complete)?> LineLyrics(string title, string artist, string? album, double duration, CancellationToken cancel)
+    {
+        string? lrc = null;
+        Exception? error = null;
+        try { lrc = await FromLrclib(title, artist, album, duration, cancel); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); error = e; }
+        if (lrc != null && ParseLrc(lrc, "") is { Synced: true }) return (lrc, "LRCLIB", true);
+        try { if (await FromNetEase(title, artist, duration, cancel) is { } netease) return (netease, "NetEase", error == null); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException) { cancel.ThrowIfCancellationRequested(); error ??= e; }
+        if (lrc != null) return (lrc, "LRCLIB", error == null);
+        if (error != null) throw error;
+        return null;
+    }
+
+    /// <summary>Exact match first (LRCLIB tolerates ±2 s), then search: the best-scored candidate wins, synced on a tie.</summary>
     static async Task<string?> FromLrclib(string title, string artist, string? album, double duration, CancellationToken cancel)
     {
         static string Q(params (string k, string? v)[] p) => string.Join("&", p.Where(x => !string.IsNullOrEmpty(x.v)).Select(x => $"{x.k}={Uri.EscapeDataString(x.v!)}"));
-        using (var r = await Http.GetAsync("https://lrclib.net/api/get?" + Q(("track_name", title), ("artist_name", artist), ("album_name", album), ("duration", duration > 0 ? Math.Round(duration).ToString(CultureInfo.InvariantCulture) : null)), cancel))
-            if (r.IsSuccessStatusCode && JsonDocument.Parse(await r.Content.ReadAsStringAsync(cancel)).RootElement is var hit && Text(hit, "syncedLyrics") is { } synced)
-                return synced;
-        using var s = await Http.GetAsync("https://lrclib.net/api/search?" + Q(("track_name", title), ("artist_name", artist)), cancel);
+        var cleanTitle = Extras.Replace(title, "").Trim() is { Length: > 0 } c ? c : title;
+        var firstArtist = FirstArtist(artist) is { Length: > 0 } f ? f : artist;
+        var length = duration > 0 ? Math.Round(duration).ToString(CultureInfo.InvariantCulture) : null;
+        foreach (var (t, a, al) in new[] { (title, artist, album), (cleanTitle, firstArtist, (string?)null) }.Distinct())
+            using (var r = await Http.GetAsync("https://lrclib.net/api/get?" + Q(("track_name", t), ("artist_name", a), ("album_name", al), ("duration", length)), cancel))
+                if (r.IsSuccessStatusCode && JsonDocument.Parse(await r.Content.ReadAsStringAsync(cancel)).RootElement is var hit && Text(hit, "syncedLyrics") is { } synced)
+                    return synced;
+        using var s = await Http.GetAsync("https://lrclib.net/api/search?" + Q(("track_name", cleanTitle), ("artist_name", firstArtist)), cancel);
         s.EnsureSuccessStatusCode();
         var list = JsonDocument.Parse(await s.Content.ReadAsStringAsync(cancel)).RootElement.EnumerateArray().ToList();
-        double Off(JsonElement e) => e.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? Math.Abs(d.GetDouble() - duration) : 999;
-        var best = list.Where(e => Text(e, "syncedLyrics") != null).OrderBy(Off).FirstOrDefault();
-        if (best.ValueKind != JsonValueKind.Undefined && (duration <= 0 || Off(best) <= 5)) return Text(best, "syncedLyrics");
-        var plain = list.OrderBy(Off).Select(e => Text(e, "plainLyrics")).FirstOrDefault(t => t != null);
-        return plain; // unsynced text still reads fine as a static page
+        double Length(JsonElement e) => e.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDouble() : 0;
+        return list.Select(e => (Score: Score(title, artist, duration, Text(e, "trackName") ?? "", [Text(e, "artistName") ?? ""], Length(e)), Synced: Text(e, "syncedLyrics"), Plain: Text(e, "plainLyrics")))
+            .Where(x => x.Score >= 0 && (x.Synced ?? x.Plain) != null)
+            .OrderByDescending(x => x.Score).ThenBy(x => x.Synced == null)
+            .Select(x => x.Synced ?? x.Plain).FirstOrDefault(); // unsynced text still reads fine as a static page
+    }
+
+    static readonly HttpClient NetEaseHttp = new() { Timeout = TimeSpan.FromSeconds(10), DefaultRequestHeaders = { { "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" }, { "Referer", "https://music.163.com/" } } };
+    static readonly Regex NetEaseCredit = new(@"^\[[^\]]*\]\s*(?:[^\n:：]{0,6}(?:作词|作曲|编曲|制作人|制作|混音|母带|和声|吉他|贝斯|鼓|监制|出品|录音|编写|词|曲)|lyrics by|composed by|arranged by|producer|written by)\s*[:：].*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>NetEase Cloud Music (no key): best-scored search hit with synced lyrics, credit lines ("作词 : …") dropped.</summary>
+    static async Task<string?> FromNetEase(string title, string artist, double duration, CancellationToken cancel)
+    {
+        var query = $"{(Extras.Replace(title, "").Trim() is { Length: > 0 } c ? c : title)} {FirstArtist(artist)}";
+        using var s = await NetEaseHttp.GetAsync("https://music.163.com/api/search/get?type=1&limit=10&s=" + Uri.EscapeDataString(query), cancel);
+        s.EnsureSuccessStatusCode();
+        using var found = JsonDocument.Parse(await s.Content.ReadAsStringAsync(cancel));
+        if (!found.RootElement.TryGetProperty("result", out var result) || !result.TryGetProperty("songs", out var songs) || songs.ValueKind != JsonValueKind.Array) return null;
+        var ids = songs.EnumerateArray()
+            .Select(e => (Id: e.GetProperty("id").GetInt64(), Score: Score(title, artist, duration, Text(e, "name") ?? "",
+                e.TryGetProperty("artists", out var a) && a.ValueKind == JsonValueKind.Array ? [.. a.EnumerateArray().Select(x => Text(x, "name") ?? "")] : [],
+                e.TryGetProperty("duration", out var d) && d.ValueKind == JsonValueKind.Number ? d.GetDouble() / 1000 : 0)))
+            .Where(x => x.Score >= 0).OrderByDescending(x => x.Score).Select(x => x.Id).Take(2);
+        foreach (var id in ids)
+        {
+            using var r = await NetEaseHttp.GetAsync($"https://music.163.com/api/song/lyric?id={id}&lv=1&kv=1&tv=-1", cancel);
+            r.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(cancel));
+            if (doc.RootElement.TryGetProperty("lrc", out var lrc) && Text(lrc, "lyric") is { } text
+                && NetEaseCredit.Replace(text, "") is var clean && ParseLrc(clean, "") is { Synced: true, Lines.Length: > 0 } parsed
+                && !(parsed.Lines.Length == 1 && parsed.Lines[0].Text.Contains("纯音乐"))) return clean;
+        }
+        return null;
+    }
+
+    internal static readonly Regex Extras = new(@"\s*[\(\[][^\)\]]*[\)\]]|\s+(feat\.?|ft\.?|featuring)\s.*$|\s+-\s+(\d{4}\s+)?(remaster(ed)?|live|radio edit|single version|edit|version|deluxe|explicit|mono|stereo)\b.*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // Keep names such as AC/DC intact; only explicit collaborator separators are relaxed.
+    static readonly Regex ArtistSplit = new(@",|;|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x|и|and)\s+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    internal static string FirstArtist(string artist) => ArtistSplit.Split(artist)[0].Trim();
+
+    /// <summary>
+    /// How well a found track matches ours (after Lyricify's CompareHelper): title, artist and length, 0–7 each, scaled to 21
+    /// when a part is unknown. -1 = reject: title or artist below 4, or lengths 5 s or more apart.
+    /// </summary>
+    public static int Score(string title, string? artist, double duration, string candTitle, IEnumerable<string> candArtists, double candDuration)
+    {
+        static string Norm(string s) => Regex.Replace(s.Normalize(NormalizationForm.FormKC).ToLowerInvariant().Replace('ё', 'е').Replace('’', '\'').Replace('[', '(').Replace(']', ')'), @"\s+", " ").Trim();
+        static string Clean(string s) => new([.. Extras.Replace(Norm(s), "").Where(char.IsLetterOrDigit)]);
+        static double Similar(string a, string b)
+        {
+            if (a.Length == 0 || b.Length == 0) return 0;
+            var row = Enumerable.Range(0, b.Length + 1).ToArray();
+            for (var i = 1; i <= a.Length; i++)
+            {
+                var diagonal = row[0];
+                row[0] = i;
+                for (var j = 1; j <= b.Length; j++)
+                    (diagonal, row[j]) = (row[j], Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)));
+            }
+            return 1 - (double)row[b.Length] / Math.Max(a.Length, b.Length);
+        }
+        string ta = Clean(title), tb = Clean(candTitle);
+        var similar = Similar(ta, tb);
+        var titleScore = Norm(title) == Norm(candTitle) ? 7 : ta.Length > 0 && ta == tb ? 6 : ta.Length > 0 && tb.Length > 0 && Math.Min(ta.Length, tb.Length) >= 0.5 * Math.Max(ta.Length, tb.Length) && (ta.Contains(tb) || tb.Contains(ta)) ? 4
+            : similar >= 0.8 ? 4 : similar >= 0.6 ? 2 : 0;
+        if (titleScore < 4) return -1;
+        int total = titleScore, max = 7;
+        var ours = ArtistSplit.Split(artist ?? "").Select(Clean).Where(a => a.Length > 0).ToArray();
+        if (ours.Length > 0)
+        {
+            var theirs = candArtists.SelectMany(a => ArtistSplit.Split(a)).Select(Clean).Where(a => a.Length > 0).ToArray();
+            var artistScore = ours.Any(theirs.Contains) ? 7 : ours.Any(a => theirs.Any(b => Math.Min(a.Length, b.Length) >= 3 && (a.Contains(b) || b.Contains(a)))) ? 4 : 0;
+            if (artistScore < 4) return -1;
+            (total, max) = (total + artistScore, max + 7);
+        }
+        if (duration > 0 && candDuration > 0)
+        {
+            var off = Math.Abs(duration - candDuration);
+            if (off >= 5) return -1;
+            (total, max) = (total + (off < 0.5 ? 7 : off < 1.5 ? 5 : off < 3.5 ? 2 : 0), max + 7);
+        }
+        return total * 21 / max;
     }
 
     static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } t ? t : null;
@@ -293,9 +403,9 @@ public static class Lyrics
         for (var i = 0; i < raw.Count; i++)
         {
             var (start, body) = raw[i];
-            if (lines.Count > 0 && Math.Abs(lines[^1].Start - start) < 0.001 && lines[^1].Translation == null && WordTag.Replace(body, "").Trim() is { Length: > 0 } tr)
+            if (lines.Count > 0 && Math.Abs(lines[^1].Start - start) < 0.001 && WordTag.Replace(body, "").Trim() is { Length: > 0 } tr)
             {
-                lines[^1] = lines[^1] with { Translation = tr };
+                if (tr != lines[^1].Text && lines[^1].Translation?.Split('\n').Contains(tr) != true) lines[^1] = lines[^1] with { Translation = lines[^1].Translation is { } had ? had + "\n" + tr : tr };
                 continue;
             }
             var next = raw.Skip(i + 1).FirstOrDefault(r => r.Start > start + 0.001);

@@ -842,7 +842,7 @@ public partial class MainWindow
                     }
                 case "spotifylyrics":
                     {
-                        var w = new SpotifyLyricsWindow(this);
+                        var w = new LyricsOnlyWindow(this);
                         w.Show();
                         await Task.Delay(9000);
                         Snap(w, outFile);
