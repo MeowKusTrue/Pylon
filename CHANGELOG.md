@@ -3,6 +3,24 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.2
+
+<!-- ru -->
+- Новое главное меню: поиск, плитки «Файл / Папка / Поток / Диск», подменю «Трансляция», «Библиотека», «Справка» — помещается без прокрутки.
+- Правый клик по играющему треку (обложка, очередь, видео, Spotify): карточка трека, быстрые действия, сдвиг текста прямо в меню.
+- Кнопка «Визуализация»: живые превью стилей за обложкой, полоски под обложкой, яркость, чувствительность, цвета. Шесть новых стилей, среди них «Поток» в духе «Моей волны».
+- При управлении Spotify и другими плеерами — та же визуализация, что в Pylon, от звука самого приложения.
+- Окно «Только текст»: фон «Обложка», «Акрил» или «Прозрачный», цвет текста подстраивается под то, что под окном, одна панель настроек, скруглённые углы, управление внизу по наведению, пункт в трее. Не замирает при свёрнутом главном окне.
+- Плавнее автопрокрутка текста; исправлены непереведённые надписи и мелочи интерфейса.
+
+<!-- en -->
+- New main menu: search, File / Folder / Stream / Disc tiles, Cast, Library and Help submenus — fits without scrolling.
+- Right-click on what's playing (cover, queue, video, Spotify): a track card, quick actions, lyrics offset right in the menu.
+- Visualization button: live previews of the styles behind the cover, bars under the cover, brightness, sensitivity, colours. Six new styles, including Flow in the spirit of Yandex "My Wave".
+- When controlling Spotify and other players, the same visualizers as in Pylon, driven by that app's sound.
+- Lyrics-only window: Cover, Acrylic or Transparent background, text colour that adapts to what's behind the window, one settings panel, rounded corners, controls at the bottom on hover, a tray item. It no longer freezes while the main window is minimized.
+- Smoother lyrics auto-scroll; untranslated labels and small UI issues fixed.
+
 ## 2.3.1
 
 <!-- ru -->
