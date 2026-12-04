@@ -41,6 +41,26 @@
         </Setter>
     </Style>
 
+    <!-- Round icon button over artwork: Tag = glyph name -->
+    <Style x:Key="RoundIconButton" TargetType="ButtonBase">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
+                    <Border x:Name="bd" Background="#40000000" CornerRadius="23" Padding="{TemplateBinding Padding}">
+                        <local:Icon Glyph="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="#55FFFFFF"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Plain text-ish button (time labels, breadcrumbs) -->
     <Style x:Key="FlatButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource FgA2}"/>

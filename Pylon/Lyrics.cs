@@ -67,7 +67,7 @@ public static class Lyrics
         var key = Key(title, artist, album, duration);
         var cached = Path.Combine(CacheDir, key + ".lrc");
         var spicyCache = Path.Combine(CacheDir, key + ".spicy.json");
-        var spicyMiss = Path.Combine(CacheDir, key + ".spicy5.none"); // Spicy has nothing for it: don't ask again
+        var spicyMiss = Path.Combine(CacheDir, key + ".spicy6.none"); // Spicy has nothing for it: don't ask again
         // a cache cut short (killed mid-write) threw here, in an async void, and closed the player whenever the song came up:
         // now it's fetched again and overwritten below
         if (File.Exists(spicyCache))
@@ -160,7 +160,7 @@ public static class Lyrics
             File.Delete(Path.Combine(CacheDir, key + ".lrc"));
             File.Delete(Path.Combine(CacheDir, key + ".netease.lrc"));
             File.Delete(Path.Combine(CacheDir, key + ".lines.none"));
-            if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy5.none"), "", cancel);
+            if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy6.none"), "", cancel);
             if (complete) await WriteCacheAsync(Path.Combine(CacheDir, key + (source == "NetEase" ? ".netease.lrc" : ".lrc")), lrc, cancel);
             return Parse(lrc, source);
         }
@@ -271,7 +271,8 @@ public static class Lyrics
         if (ours.Length > 0)
         {
             var theirs = candArtists.SelectMany(a => ArtistSplit.Split(a)).Select(Clean).Where(a => a.Length > 0).ToArray();
-            var artistScore = ours.Any(theirs.Contains) ? 7 : ours.Any(a => theirs.Any(b => Math.Min(a.Length, b.Length) >= 3 && (a.Contains(b) || b.Contains(a)))) ? 4 : 0;
+            var artistScore = ours.Any(theirs.Contains) ? 7 : ours.Any(a => theirs.Any(b => Math.Min(a.Length, b.Length) >= 3 && (a.Contains(b) || b.Contains(a)))) ? 4
+                : ours.Any(a => theirs.Any(b => Math.Min(a.Length, b.Length) >= 5 && (Latin(a) != a || Latin(b) != b) && Similar(Latin(a), Latin(b)) >= 0.75)) ? 4 : 0; // "Элджей" is "Eldzhey" on Spotify
             if (artistScore < 4) return -1;
             (total, max) = (total + artistScore, max + 7);
         }
@@ -283,6 +284,10 @@ public static class Lyrics
         }
         return total * 21 / max;
     }
+
+    const string Cyr = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    static readonly string[] Lat = ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya"];
+    static string Latin(string s) => string.Concat(s.Select(c => Cyr.IndexOf(c) is var i and >= 0 ? Lat[i] : c.ToString()));
 
     static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } t ? t : null;
 

@@ -253,6 +253,23 @@ public sealed class LyricsOnlyWindow : Window
     readonly TextBlock _title = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock _artist = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly ToggleButton _pin;
+    readonly bool _glass = Opac < 1;
+    readonly Backdrop _back = new();
+    readonly System.Windows.Shapes.Rectangle _shade = new();
+    readonly Grid _layer = new() { Background = Brushes.Black };
+    readonly Image _bigCover = new() { Stretch = Stretch.UniformToFill };
+    readonly Border _bigArt = new() { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)), HorizontalAlignment = HorizontalAlignment.Center, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 10, Direction = 270, Opacity = 0.55 } };
+    readonly TextBlock _stageLine = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
+    readonly DockPanel _side = new() { Margin = new Thickness(20, 16, 20, 8) };
+    readonly StackPanel _stage = new() { Margin = new Thickness(24, 28, 24, 8) };
+    readonly StackPanel _controls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 22), Opacity = 0, IsHitTestVisible = false };
+    readonly StackPanel _winBtns = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0), Opacity = 0, IsHitTestVisible = false };
+    readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 12, 0) };
+    Button _play = null!;
+    readonly DispatcherTimer _hover;
+    Point _lastPos;
+    DateTime _moved;
+    bool _full;
     readonly Button _source = new() { Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     string? _for, _key;
     object? _shown;
@@ -265,6 +282,8 @@ public sealed class LyricsOnlyWindow : Window
     WindowState _before;
     readonly DispatcherTimer _poll;
 
+    static double Opac => Settings.Num("lyricswin.opacity") is var o && o > 0 ? Math.Clamp(o, 0.2, 1) : 1;
+    static string Look => Settings.Str("lyricswin.look") is var l && l is "live" or "stage" ? l : "spicy";
     static string Source => Settings.Str("lyricswin.source") is { Length: > 0 } s ? s : "auto";
     double Offset => _key != null ? Library.Data.LyricOffsets.GetValueOrDefault(_key) : 0;
     double Now => _position + (_playing ? (DateTime.UtcNow - _at).TotalSeconds * _rate : 0);
@@ -285,38 +304,77 @@ public sealed class LyricsOnlyWindow : Window
         }
         Topmost = Settings.Bool("lyricswin.ontop");
         FontFamily = (FontFamily)Application.Current.FindResource("Inter");
-        SetResourceReference(BackgroundProperty, "StageBg");
+        if (_glass)
+        {
+            AllowsTransparency = true;
+            WindowStyle = WindowStyle.None;
+            Background = Brushes.Transparent;
+            System.Windows.Shell.WindowChrome.SetWindowChrome(this, new System.Windows.Shell.WindowChrome { CaptionHeight = 36, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
+        }
+        else SetResourceReference(BackgroundProperty, "StageBg");
+        static SolidColorBrush White(byte a) => new(Color.FromArgb(a, 255, 255, 255));
+        (Resources["FgA0"], Resources["FgA1"], Resources["FgA2"], Resources["FgA3"], Resources["Hover"]) = (White(245), White(204), White(179), White(128), White(36));
         _title.SetResourceReference(TextBlock.ForegroundProperty, "FgA0");
         _artist.SetResourceReference(TextBlock.ForegroundProperty, "FgA2");
+        _stageLine.SetResourceReference(TextBlock.ForegroundProperty, "FgA0");
         _source.SetResourceReference(StyleProperty, "SecondaryButton");
         _source.Click += (_, _) => _ = ShowMenu();
-        var head = new DockPanel { Margin = new Thickness(20, 16, 20, 8) };
         var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Margin = new Thickness(0, 0, 14, 0) };
         DockPanel.SetDock(art, Dock.Left);
         _pin = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "push-pin", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Keep window above other windows"), IsChecked = Topmost, VerticalAlignment = VerticalAlignment.Center };
         _pin.Click += (_, _) => { Topmost = _pin.IsChecked == true; Settings.Set("lyricswin.ontop", Topmost); };
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Children = { LyricsTools.StyleButton(), _pin, _source } };
         _pin.Margin = new Thickness(6, 0, 0, 0);
-        DockPanel.SetDock(tools, Dock.Right);
-        head.Children.Add(art);
-        head.Children.Add(tools);
-        head.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } });
-        var root = new DockPanel();
-        DockPanel.SetDock(head, Dock.Top);
-        root.Children.Add(head);
-        root.Children.Add(_lyrics);
-        Content = root;
+        Button Small(string glyph, string tip, Action click)
+        {
+            var b = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
+            b.Click += (_, _) => click();
+            return b;
+        }
+        Button Round(string glyph, double size, Action click)
+        {
+            var b = new Button { Style = (Style)Application.Current.FindResource("RoundIconButton"), Tag = glyph, Width = size, Height = size, Padding = new Thickness(size * 0.3), Margin = new Thickness(6, 0, 6, 0) };
+            b.Click += (_, _) => click();
+            return b;
+        }
+        _winBtns.Children.Add(Small("minus", "Minimize", () => WindowState = WindowState.Minimized));
+        _winBtns.Children.Add(Small("x", "Close", Close));
+        _winBtns.Visibility = _glass ? Visibility.Visible : Visibility.Collapsed;
+        _tools.Children.Add(LyricsTools.StyleButton());
+        _tools.Children.Add(_pin);
+        _tools.Children.Add(_source);
+        _tools.Children.Add(_winBtns);
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(_tools, true);
+        _side.Margin = new Thickness(20, 16, _glass ? 270 : 200, 8);
+        _side.Children.Add(art);
+        _side.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } });
+        _bigArt.Child = new Border { CornerRadius = new CornerRadius(14), ClipToBounds = true, Child = _bigCover };
+        _stage.Children.Add(_bigArt);
+        _stage.Children.Add(_stageLine);
+        _controls.Children.Add(Round("skip-back-fill", 38, () => Skip(false)));
+        _controls.Children.Add(_play = Round("play-fill", 46, TogglePlay));
+        _controls.Children.Add(Round("skip-forward-fill", 38, () => Skip(true)));
+        _layer.Children.Add(_back);
+        _layer.Children.Add(_shade);
+        _layer.Opacity = Opac;
+        var ui = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() } };
+        ui.Children.Add(_side);
+        ui.Children.Add(_stage);
+        Grid.SetRow(_lyrics, 1);
+        ui.Children.Add(_lyrics);
+        Content = new Grid { Children = { _layer, ui, _controls, _tools } };
+        ApplyLook();
+        SizeChanged += (_, _) => _bigArt.Width = _bigArt.Height = Math.Clamp(ActualHeight * 0.24, 110, 260);
         _lyrics.Clock = () => _own ? _main.LyricsClock() : Now + Offset;
         PreviewKeyDown += (_, e) =>
         {
             var a = Hotkeys.Match(Hotkeys.FromEvent(e));
-            if (e.Key == Key.F11 || e.Key == Key.Escape && WindowStyle == WindowStyle.None) ToggleFullscreen();
+            if (e.Key == Key.F11 || e.Key == Key.Escape && _full) ToggleFullscreen();
             else if (a is { Id: "play" }) TogglePlay();
             else if (_key != null && a is { Id: "lyricslater" or "lyricssooner" }) _main.NudgeLyrics(a.Id == "lyricssooner" ? +0.25 : -0.25, _key);
             else return;
             e.Handled = true;
         };
-        MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left) ToggleFullscreen(); };
+        MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_controls.IsMouseOver && !_tools.IsMouseOver) ToggleFullscreen(); };
         MouseRightButtonUp += (_, e) => { e.Handled = true; _ = ShowMenu(); };
         _lyrics.Seek += s =>
         {
@@ -326,13 +384,14 @@ public sealed class LyricsOnlyWindow : Window
             _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks);
         };
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Refresh(), Dispatcher);
+        _hover = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => HoverTick(), Dispatcher);
         Closing += (_, _) =>
         {
-            var r = WindowState == WindowState.Normal && WindowStyle != WindowStyle.None ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-            var max = (WindowStyle == WindowStyle.None ? _before : WindowState) == WindowState.Maximized ? 1 : 0;
+            var r = WindowState == WindowState.Normal && !_full ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            var max = (_full ? _before : WindowState) == WindowState.Maximized ? 1 : 0;
             if (!r.IsEmpty) Settings.Set("lyricswin.bounds", FormattableString.Invariant($"{r.Left},{r.Top},{r.Width},{r.Height},{max}"));
         };
-        Closed += (_, _) => { _poll.Stop(); Hook(null); owner.Closed -= close; };
+        Closed += (_, _) => { _poll.Stop(); _hover.Stop(); Hook(null); owner.Closed -= close; };
         // a dark title bar to match (Windows 10 2004+ / 11)
         SourceInitialized += (_, _) =>
         {
@@ -346,11 +405,54 @@ public sealed class LyricsOnlyWindow : Window
 
     void ToggleFullscreen()
     {
-        var full = WindowStyle != WindowStyle.None;
+        var full = !_full;
         if (full) _before = WindowState;
+        _full = full;
         WindowState = WindowState.Normal;
-        WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow;
+        if (!_glass) WindowStyle = full ? WindowStyle.None : WindowStyle.SingleBorderWindow;
         WindowState = full ? WindowState.Maximized : _before;
+    }
+
+    void ApplyLook()
+    {
+        var look = Look;
+        _back.Live = look == "live";
+        _shade.Fill = new LinearGradientBrush(Color.FromArgb((byte)(look == "live" ? 0x60 : 0x78), 0, 0, 0), Color.FromArgb((byte)(look == "live" ? 0xA8 : 0xC8), 0, 0, 0), 90);
+        _side.Visibility = look == "stage" ? Visibility.Collapsed : Visibility.Visible;
+        _stage.Visibility = look == "stage" ? Visibility.Visible : Visibility.Collapsed;
+        _lyrics.Center = look == "stage";
+    }
+
+    void SetOpacity(double o)
+    {
+        Settings.Set("lyricswin.opacity", o);
+        if (o < 1 != _glass) { Close(); new LyricsOnlyWindow(_main).Show(); }
+        else _layer.Opacity = o;
+    }
+
+    void Skip(bool next)
+    {
+        if (_own) { if (next) _main.Next(); else _main.Previous(); }
+        else _ = next ? _session?.TrySkipNextAsync() : _session?.TrySkipPreviousAsync();
+    }
+
+    static void Fade(UIElement e, bool on)
+    {
+        if (e.IsHitTestVisible == on) return;
+        e.IsHitTestVisible = on;
+        e.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(150)));
+    }
+
+    void HoverTick()
+    {
+        if (WindowState == WindowState.Minimized) return;
+        var p = Mouse.GetPosition(this);
+        var over = p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y < ActualHeight;
+        if (p != _lastPos) { _lastPos = p; _moved = DateTime.UtcNow; }
+        Fade(_controls, over && (DateTime.UtcNow - _moved < TimeSpan.FromSeconds(1.5) || _controls.IsMouseOver));
+        if (_glass) Fade(_winBtns, over);
+        var tag = (_own ? _main.PlaysNow : _playing) ? "pause-fill" : "play-fill";
+        if ((string)_play.Tag != tag) _play.Tag = tag;
     }
 
     void Hook(GlobalSystemMediaTransportControlsSession? s)
@@ -397,9 +499,25 @@ public sealed class LyricsOnlyWindow : Window
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
         var top = new MenuItem { Header = L.T("Keep window above other windows"), IsChecked = Topmost };
         top.Click += (_, _) => { Topmost = !Topmost; _pin.IsChecked = Topmost; Settings.Set("lyricswin.ontop", Topmost); };
-        var full = new MenuItem { Header = L.T("Fullscreen"), InputGestureText = "F11", IsChecked = WindowStyle == WindowStyle.None };
+        var full = new MenuItem { Header = L.T("Fullscreen"), InputGestureText = "F11", IsChecked = _full };
         full.Click += (_, _) => ToggleFullscreen();
+        var look = new MenuItem { Header = L.T("Look") };
+        foreach (var (name, value) in new[] { (L.T("Spicy"), "spicy"), (L.T("Live"), "live"), (L.T("Stage"), "stage") })
+        {
+            var mi = new MenuItem { Header = name, IsChecked = Look == value };
+            mi.Click += (_, _) => { Settings.Set("lyricswin.look", value); ApplyLook(); };
+            look.Items.Add(mi);
+        }
+        var glass = new MenuItem { Header = L.T("Transparency") };
+        foreach (var pct in new[] { 100, 85, 70, 50, 30 })
+        {
+            var mi = new MenuItem { Header = pct + " %", IsChecked = Math.Abs(Opac * 100 - pct) < 3 };
+            mi.Click += (_, _) => SetOpacity(pct / 100.0);
+            glass.Items.Add(mi);
+        }
         menu.Items.Add(source);
+        menu.Items.Add(look);
+        menu.Items.Add(glass);
         menu.Items.Add(top);
         menu.Items.Add(full);
         menu.IsOpen = true;
@@ -417,8 +535,10 @@ public sealed class LyricsOnlyWindow : Window
     {
         _title.Text = title;
         _artist.Text = artist ?? "";
+        _stageLine.Text = string.IsNullOrEmpty(artist) ? title : title + " · " + artist;
         if (_cover.Source == cover) return;
-        _cover.Source = cover;
+        _cover.Source = _bigCover.Source = cover;
+        _back.SetImage(cover);
         _lyrics.SetCover(cover as BitmapSource);
     }
 
@@ -473,11 +593,25 @@ public sealed class LyricsOnlyWindow : Window
             if (_for != key) return;
             ShowTrack(props.Title, props.Artist, thumb);
             ShowLyrics(L.T("Looking for lyrics…"));
-            var doc = await Lyrics.FindAsync(_key, props.Title, props.Artist, props.AlbumTitle, timeline.EndTime.TotalSeconds);
+            var length = await Duration(session, () => _for != key);
+            if (_for != key) return;
+            var doc = await Lyrics.FindAsync(_key, props.Title, props.Artist, props.AlbumTitle, length);
             if (_for != key) return;
             ShowLyrics((object?)doc ?? L.T("No lyrics for this track."));
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The track's length; right at a track change Windows often says 0 for a moment, so it is asked again for up to 2 s.</summary>
+    internal static async Task<double> Duration(GlobalSystemMediaTransportControlsSession session, Func<bool> stale)
+    {
+        for (var i = 0; ; i++)
+        {
+            var t = session.GetTimelineProperties();
+            var d = (t.EndTime - t.StartTime).TotalSeconds;
+            if (d > 0 || i >= 10 || stale()) return d;
+            await Task.Delay(200);
+        }
     }
 
     internal static async Task<ImageSource?> Thumbnail(GlobalSystemMediaTransportControlsSessionMediaProperties props)

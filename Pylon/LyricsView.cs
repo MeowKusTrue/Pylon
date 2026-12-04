@@ -101,9 +101,16 @@ public class LyricsView : Grid
     /// <summary>The user clicked a line: seek here (seconds).</summary>
     public event Action<double>? Seek;
 
+    bool _center;
+    /// <summary>Centred lines.</summary>
+    public bool Center { get => _center; set { if (_center == value) return; _center = value; Restyle(); } }
+
     public LyricsView()
     {
         ClipToBounds = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+        TextOptions.SetTextHintingMode(this, TextHintingMode.Animated);
         _stack.RenderTransform = _scroll;
         // the window rounds layout to whole pixels: a line is arranged exactly as wide as it measured, so rounding it down
         // pushed its last word into a second row that the line's height (measured with one row) never counted
@@ -386,13 +393,13 @@ public class LyricsView : Grid
         var root = new Border
         {
             Child = content, Padding = new Thickness(12, _ls * 0.12, 12, _ls * 0.12), Background = Brushes.Transparent,
-            HorizontalAlignment = opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            HorizontalAlignment = _center ? HorizontalAlignment.Center : opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left,
         };
         var lv = new LineView { Root = root, Blur = blur };
         if (_style is "Focus" or "Spicy" && _doc?.Synced == true)
         {
             lv.Zoom = new ScaleTransform(IdleZoom, IdleZoom);
-            root.RenderTransformOrigin = new Point(opposite ? 1 : 0, 0.5);
+            root.RenderTransformOrigin = new Point(_center ? 0.5 : opposite ? 1 : 0, 0.5);
             root.RenderTransform = lv.Zoom;
         }
         if (_doc?.Synced == true)
@@ -408,7 +415,7 @@ public class LyricsView : Grid
 
     LineView Build(LyricLine line, bool synced, double a, double z)
     {
-        var align = line.Opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        var align = _center ? HorizontalAlignment.Center : line.Opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         var panel = new StackPanel { HorizontalAlignment = align };
         var lv = Shell(panel, line.Opposite, () => Seek?.Invoke(line.Start));
         _lineNo++;
@@ -419,7 +426,7 @@ public class LyricsView : Grid
         {
             if (line.Words.Length > 0)
             {
-                var (ga, ge) = _style == "Spicy" ? (0.94, 0.35) : (Sung, Unsung);
+                var (ga, ge) = _style == "Spicy" ? (0.94, 0.5) : (Sung, Unsung);
                 panel.Children.Add(Words(line.Words, _ls, FontWeights.Bold, ga, ge, align, lv));
             }
             if (line.Background.Length > 0)
@@ -435,7 +442,7 @@ public class LyricsView : Grid
             // line-synced (LRC) or unsynced: the whole line lights up when it starts
             var p = Text(line.Text, _ls, FontWeights.Bold, Sung, Unsung);
             ((TextBlock)p.El).TextWrapping = TextWrapping.Wrap;
-            ((TextBlock)p.El).TextAlignment = line.Opposite ? TextAlignment.Right : TextAlignment.Left;
+            ((TextBlock)p.El).TextAlignment = _center ? TextAlignment.Center : line.Opposite ? TextAlignment.Right : TextAlignment.Left;
             p.A = p.B = line.Start;
             p.Plain = true;
             panel.Children.Add(p.El);
@@ -446,14 +453,14 @@ public class LyricsView : Grid
             {
                 Text = line.Translation, FontSize = _ls * 0.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, FontFamily = _font ?? System.Windows.Documents.TextElement.GetFontFamily(this),
                 Foreground = new SolidColorBrush(WithAlpha(0.6)), Margin = new Thickness(0, _ls * 0.08, 0, 0),
-                TextAlignment = line.Opposite ? TextAlignment.Right : TextAlignment.Left,
+                TextAlignment = _center ? TextAlignment.Center : line.Opposite ? TextAlignment.Right : TextAlignment.Left,
             });
         return lv;
     }
 
-    WrapPanel Words(Syllable[] words, double size, FontWeight weight, double ga, double ge, HorizontalAlignment align, LineView lv)
+    RowWrap Words(Syllable[] words, double size, FontWeight weight, double ga, double ge, HorizontalAlignment align, LineView lv)
     {
-        var wrap = new WrapPanel { HorizontalAlignment = align };
+        var wrap = new RowWrap { HorizontalAlignment = align, Align = align };
         int total = 0, before = 0; // the word (a run of joined syllables) this one belongs to: its letters, and those ahead of this syllable
         for (var i = 0; i < words.Length; i++)
         {
@@ -541,7 +548,7 @@ public class LyricsView : Grid
     /// <summary>Three dots filling a long gap, each taking a third of it; they shrink away just before the singing resumes.</summary>
     LineView Dots(double a, double b, bool opposite)
     {
-        var group = new StackPanel { Orientation = Orientation.Horizontal, RenderTransformOrigin = new Point(opposite ? 1 : 0, 0.5) };
+        var group = new StackPanel { Orientation = Orientation.Horizontal, RenderTransformOrigin = new Point(_center ? 0.5 : opposite ? 1 : 0, 0.5) };
         var scale = new ScaleTransform(1, 1);
         group.RenderTransform = scale;
         var lv = Shell(group, opposite, () => Seek?.Invoke(a));
@@ -635,7 +642,7 @@ public class LyricsView : Grid
             {
                 lv.State = state;
                 var near = state == 1 || lv.Hover;
-                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 0 ? 0.51 : 0.497, Spring.Snappy);
+                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : 0.72, Spring.Snappy);
                 if (lv.Zoom != null) // Focus, Spicy: the current line steps forward, the rest back
                 {
                     Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : IdleZoom, Spring.Smooth);
@@ -666,7 +673,7 @@ public class LyricsView : Grid
             {
                 var d = Math.Abs(k - cur);
                 var line = _lines[k];
-                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d, _style == "Spicy" ? 5 : BlurStep * 5.465) * 1.6;
+                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d, _style == "Spicy" ? 5 : BlurStep * 5.465) * 0.8;
                 // an attached effect renders the line off-screen every frame even at radius 0: only lines that are blurred
                 // (or still un-blurring) carry it, and far lines are faint anyway
                 if (d > 8)
@@ -819,7 +826,7 @@ public class LyricsView : Grid
         {
             Push(w, st == 1, dt);
             Fill(w, st == 0 ? -0.2 : st == 2 ? 1 : -0.2 + 1.2 * p);
-            Glow(w, 4 + 2 * v.g, active ? Math.Min(v.g * 0.35, 1) : 0);
+            Glow(w, 6 + 6 * v.g, active ? Math.Min(v.g * 0.6, 1) : 0);
             return;
         }
         var letters = w.Letters;
@@ -929,6 +936,8 @@ public class LyricsView : Grid
 
     void Glow(Part p, double radius, double opacity)
     {
+        radius *= 1.4;
+        opacity = Math.Min(1, opacity * 1.5);
         if (!Changed(ref p.Go, opacity, 0.01) & !Changed(ref p.Gb, radius, 0.5)) return;
         if (opacity < 0.02 || Light) { p.El.Effect = null; return; } // a glow is a shadow effect per word: the light styles skip it
         if (p.El.Effect is not DropShadowEffect glow)
@@ -958,5 +967,50 @@ public class LyricsView : Grid
             double a = x[i + 1] - t, b = t - x[i], w = h[i];
             return (m[i] * a * a * a + m[i + 1] * b * b * b) / (6 * w) + (y[i] / w - m[i] * w / 6) * a + (y[i + 1] / w - m[i + 1] * w / 6) * b;
         };
+    }
+}
+
+/// <summary>A WrapPanel whose rows sit left, centred or right, like wrapped text (WrapPanel keeps every row left).</summary>
+sealed class RowWrap : Panel
+{
+    public HorizontalAlignment Align { get; set; }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double width = 0, height = 0, rowW = 0, rowH = 0;
+        foreach (UIElement c in InternalChildren)
+        {
+            c.Measure(new Size(available.Width, double.PositiveInfinity));
+            var d = c.DesiredSize;
+            if (rowW > 0 && rowW + d.Width > available.Width) { width = Math.Max(width, rowW); height += rowH; rowW = rowH = 0; }
+            rowW += d.Width;
+            rowH = Math.Max(rowH, d.Height);
+        }
+        return new Size(Math.Max(width, rowW), height + rowH);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        var kids = InternalChildren.Cast<UIElement>().ToList();
+        double y = 0;
+        for (var i = 0; i < kids.Count;)
+        {
+            int j = i;
+            double rowW = 0, rowH = 0;
+            while (j < kids.Count && (j == i || rowW + kids[j].DesiredSize.Width <= final.Width))
+            {
+                rowW += kids[j].DesiredSize.Width;
+                rowH = Math.Max(rowH, kids[j].DesiredSize.Height);
+                j++;
+            }
+            var x = Align == HorizontalAlignment.Center ? (final.Width - rowW) / 2 : Align == HorizontalAlignment.Right ? final.Width - rowW : 0;
+            for (; i < j; i++)
+            {
+                kids[i].Arrange(new Rect(x, y, kids[i].DesiredSize.Width, rowH));
+                x += kids[i].DesiredSize.Width;
+            }
+            y += rowH;
+        }
+        return final;
     }
 }

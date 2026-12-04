@@ -21,9 +21,12 @@ public class Backdrop : Grid
     readonly ScaleTransform _scale = new(1.25, 1.25), _scale2 = new(-2.2, 2.2), _fit = new(), _fit2 = new();
     bool _aFront = true, _live, _want;
 
+    void Wake() => Live = _want;
+
     public Backdrop()
     {
-        Motion.AsleepChanged += () => Live = _want; // a minimized window stops turning, and starts again when shown
+        Loaded += (_, _) => { Motion.AsleepChanged -= Wake; Motion.AsleepChanged += Wake; }; // a minimized window stops turning, and starts again when shown
+        Unloaded += (_, _) => Motion.AsleepChanged -= Wake;
         ClipToBounds = true;
         IsHitTestVisible = false;
         _spin.RenderTransformOrigin = _counter.RenderTransformOrigin = new Point(0.5, 0.5);

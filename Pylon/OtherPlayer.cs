@@ -282,6 +282,8 @@ public sealed class RemoteView : Grid
     readonly ToggleButton _volMute = new() { Tag = "speaker-high", Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(0, 0, 8, 0), ToolTip = L.T("Mute"), VerticalAlignment = VerticalAlignment.Center };
     readonly Spectrum _viz = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 14), Opacity = 0.5 };
     string? _proc;
+    bool _spotify, _spotifyReset;
+    double _muteWas;
     long _audioAt;
 
     /// <summary>Another app is playing something this view can show.</summary>
@@ -342,11 +344,24 @@ public sealed class RemoteView : Grid
         {
             if (_proc == null) return;
             var muted = _volMute.IsChecked == true;
-            OtherAudio.Set(_proc, null, muted);
+            var app = _proc;
+            if (_spotify)
+            {
+                if (muted) _muteWas = _vol.Value;
+                var to = muted ? 0 : _muteWas > 0.01 ? _muteWas : 0.5;
+                _vol.Value = to;
+                SpotifyVolume.Set(to, () => OtherAudio.Set(app, null, muted));
+            }
+            else OtherAudio.Set(app, null, muted);
             _vol.Muted = muted;
             _volMute.Tag = muted ? "speaker-x" : "speaker-high";
         };
-        _vol.Changed += v => { if (_proc != null) OtherAudio.Set(_proc, (float)v, null); };
+        _vol.Changed += v =>
+        {
+            if (_proc is not { } app) return;
+            if (_spotify) SpotifyVolume.Set(v, () => OtherAudio.Set(app, (float)v, null));
+            else OtherAudio.Set(app, (float)v, null);
+        };
         _volRow.Children.Add(_volMute);
         _volRow.Children.Add(_vol);
         var left = _left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 360, Children = { _art, _app, _title, _artist, _seek, times, buttons, _volRow } };
@@ -497,6 +512,22 @@ public sealed class RemoteView : Grid
     }
 
     /// <summary>The left column's volume and the visualizer follow the shown app's audio session; both are hidden while it has none.</summary>
+    void ShowVolume(double volume, bool muted)
+    {
+        if (!_vol.IsMouseCaptured) _vol.Value = volume;
+        _vol.Muted = muted;
+        _volMute.IsChecked = muted;
+        _volMute.Tag = muted ? "speaker-x" : "speaker-high";
+    }
+
+    async Task ShowSpotifyVolume((float Volume, bool Muted) a)
+    {
+        if (SpotifyVolume.Recent) return;
+        var v = await SpotifyVolume.ReadAsync();
+        if (v != null && !_spotifyReset && _proc is { } app) { _spotifyReset = true; OtherAudio.Set(app, 1f, false); }
+        if (_spotify) ShowVolume(v ?? a.Volume, v is { } x ? x < 0.005 : a.Muted);
+    }
+
     void SyncAudio(bool on, Dictionary<string, (float Volume, bool Muted)>? audio = null)
     {
         string? app = null;
@@ -506,6 +537,7 @@ public sealed class RemoteView : Grid
             if (audio == null) { audio = OtherAudio.Apps(); _audioAt = Environment.TickCount64; }
             string? aumid = null;
             Try(() => aumid = _session.SourceAppUserModelId);
+            _spotify = aumid?.Contains("Spotify", StringComparison.OrdinalIgnoreCase) == true;
             if (aumid != null) { var guess = ProcessOf(aumid); app = audio.Keys.FirstOrDefault(a => Same(a, guess)); }
         }
         _proc = app;
@@ -513,10 +545,8 @@ public sealed class RemoteView : Grid
         if (app != null)
         {
             var a = audio![app];
-            if (!_vol.IsMouseCaptured) _vol.Value = a.Volume;
-            _vol.Muted = a.Muted;
-            _volMute.IsChecked = a.Muted;
-            _volMute.Tag = a.Muted ? "speaker-x" : "speaker-high";
+            if (_spotify) _ = ShowSpotifyVolume(a);
+            else ShowVolume(a.Volume, a.Muted);
         }
         var viz = app != null && Spectrum.On && IsVisible;
         _viz.Visibility = Spectrum.On ? Visibility.Visible : Visibility.Collapsed;
@@ -812,6 +842,7 @@ public sealed class RemoteView : Grid
             var key = $"{props.Artist}|{props.Title}";
             if (key == _for) return;
             _for = key;
+            _spotifyId = null;
             _updated = default;
             if (!_playing) _position = timeline.Position.TotalSeconds;
             Announce();
@@ -835,7 +866,10 @@ public sealed class RemoteView : Grid
             _lyrics.ShowMessage(L.T("Looking for lyrics…"));
             _lyrics.SetCover(art as System.Windows.Media.Imaging.BitmapSource); // "From the cover": this song's cover
             var tags = _spotifyId != null ? "spotify:track:" + _spotifyId : "";
-            var doc = await Lyrics.FindAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, _length0, tags);
+            var length = await LyricsOnlyWindow.Duration(session, () => _for != key);
+            if (_for != key) return;
+            if (_length0 <= 0) _length0 = length;
+            var doc = await Lyrics.FindAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags);
             if (_for != key) return;
             if (doc != null) _lyrics.Show(doc);
             else _lyrics.ShowMessage(L.T("No lyrics for this track."));
@@ -855,7 +889,8 @@ public sealed class RemoteView : Grid
         }
         var q = await SpotifyApi.QueueAsync();
         if (q is not { } got) { QueueNote(L.T("Spotify didn't send the queue. It shows when something plays.")); return; }
-        _spotifyId = got.Now?.Id;
+        static string Norm(string t) => new([.. t.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
+        _spotifyId = got.Now is { } now && Norm(now.Title) == Norm(_title.Text) ? now.Id : null;
         _next = got.Next;
         _queue.Children.Clear();
         for (var i = 0; i < _next.Count && i < 50; i++)

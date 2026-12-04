@@ -132,7 +132,9 @@ Check("lyrics match scoring", Lyrics.Score("Song (feat. X) [2011 Remaster]", "Ar
     && Lyrics.Score("Song", "Artist", 200, "Song", ["Other Band"], 200) < 0
     && Lyrics.Score("Song", "Artist", 200, "Song", ["Artist"], 206) < 0
     && Lyrics.Score("Song", "Artist", 0, "Song", ["Artist"], 0) == 21
-    && Lyrics.Score("Song - Remastered 2020", "Artist", 0, "Song", ["Artist"], 0) >= 0);
+    && Lyrics.Score("Song - Remastered 2020", "Artist", 0, "Song", ["Artist"], 0) >= 0
+    && Lyrics.Score("Розовое вино", "Элджей", 246.8, "Розовое вино", ["Eldzhey", "FEDUK"], 246.818) > 0
+    && Lyrics.Score("Розовое вино", "Элджей", 230, "Розовое вино", ["Six Dior"], 230) < 0);
 
 // ── names: untagged files are named from "Artist - Title"; iTunes' Latin spelling of a Cyrillic artist still matches
 Check("name from file", Library.FromFileName(@"C:\m\01. Лолита - Ориентация Север.mp3", "01. Лолита - Ориентация Север.mp3") == ("Ориентация Север", "Лолита")

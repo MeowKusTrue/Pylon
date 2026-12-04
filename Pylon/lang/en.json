@@ -1471,5 +1471,8 @@
   "Files changed during preview. Scan the folder again.": "Files changed during preview. Scan the folder again.",
   "Faster video engine (experimental)": "Faster video engine (experimental)",
   "Local videos open several times faster. Downloads FFmpeg's libraries (about 80 MB); can be turned off in Settings.": "Local videos open several times faster. Downloads FFmpeg's libraries (about 80 MB); can be turned off in Settings.",
-  "Style right here": "Style right here"
+  "Style right here": "Style right here",
+  "Stage": "Stage",
+  "Transparency": "Transparency",
+  "Minimize": "Minimize"
 }
