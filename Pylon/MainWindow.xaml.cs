@@ -1911,16 +1911,7 @@ public partial class MainWindow : Window
 
     void HideEffects()
     {
-        SlideHost(FxHost, 0);
-        Motion.Out(FxPanel, () => { Motion.Set(FxHost, WidthProperty, 0); FxPanel.Visibility = Visibility.Collapsed; ApplyLayout(); }, spring: Spring.Smooth, animate: Motion.ByPointer);
-    }
-
-    /// <summary>Keep the panel at its full width inside a clipping host; glide the layout without scaling text or video.</summary>
-    void SlideHost(Border host, double width)
-    {
-        Motion.Reset(Stage);
-        if (Motion.ByPointer && Motion.Enabled) Motion.Animate(host, WidthProperty, width, Spring.Smooth);
-        else Motion.Set(host, WidthProperty, width);
+        Motion.Out(FxPanel, () => { Motion.Set(FxHost, WidthProperty, 0); FxPanel.Visibility = Visibility.Collapsed; ApplyLayout(); }, dx: 24, spring: Spring.Smooth, animate: Motion.ByPointer);
     }
 
     void PanelHost_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyStageMargin();
@@ -1930,8 +1921,8 @@ public partial class MainWindow : Window
         if (_fullscreen) ToggleFullscreen();
         if (_mini) ToggleMiniplayer();
         FxPanel.ShowTab(video);
-        Motion.In(FxPanel, animate: Motion.ByPointer);
-        SlideHost(FxHost, FxPanel.Width);
+        Motion.Set(FxHost, WidthProperty, FxPanel.Width);
+        Motion.In(FxPanel, dx: 24, spring: Spring.Smooth, animate: Motion.ByPointer);
         ApplyLayout();
     }
 
@@ -2491,7 +2482,7 @@ public partial class MainWindow : Window
         var show = !Motion.IsShown(Sidebar) || (section != null && Sidebar.Current != section);
         if (show && (_fullscreen || _minimal || _mini)) { _minimal = false; if (_fullscreen) ToggleFullscreen(); if (_mini) ToggleMiniplayer(); }
         if (show && section != null) Sidebar.Show(section.Value);
-        if (show) Motion.In(Sidebar, animate: Motion.ByPointer);
+        if (show) Motion.In(Sidebar, dx: -24, spring: Spring.Smooth, animate: Motion.ByPointer);
         SidebarBtn.IsChecked = show;
         ListBtn.IsChecked = show && Sidebar.Current == LibraryPanel.Section.Queue;
         if (show)
@@ -2502,12 +2493,11 @@ public partial class MainWindow : Window
                 _sidebarMeasured = true;
                 if (transition != _sidebarTransition) return;
             }
-            SlideHost(SidebarHost, Sidebar.Width); ApplyLayout();
+            Motion.Set(SidebarHost, WidthProperty, Sidebar.Width); ApplyLayout();
         }
         else
         {
-            SlideHost(SidebarHost, 0);
-            Motion.Out(Sidebar, () => { Motion.Set(SidebarHost, WidthProperty, 0); Sidebar.Visibility = Visibility.Collapsed; ApplyLayout(); }, spring: Spring.Smooth, animate: Motion.ByPointer);
+            Motion.Out(Sidebar, () => { Motion.Set(SidebarHost, WidthProperty, 0); Sidebar.Visibility = Visibility.Collapsed; ApplyLayout(); }, dx: -24, spring: Spring.Smooth, animate: Motion.ByPointer);
         }
     }
 

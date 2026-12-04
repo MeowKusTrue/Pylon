@@ -75,6 +75,7 @@ public class LyricsView : Grid
         JScale = Curve((0, 1), (0.15, 1.1), (0.6, 1.02), (1, 1)), JLift = Curve((0, 0), (0.15, -0.14), (0.6, -0.03), (1, 0));
 
     const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.6, Look = 0.3, Lead = 0.1, Spread = 0.035;
+    static readonly Spring Leave = new(0.6, 1.0);
     const double Sung = 0.85, Unsung = 0.5, BgSung = 0.6, BgUnsung = 0.3; // fill alphas
 
     readonly StackPanel _stack = new();
@@ -391,7 +392,7 @@ public class LyricsView : Grid
         _tone = _accent is { } tint ? Readable(tint, dark) : fromCover ? Readable(main, dark) : fg;
         _edgeTone = _accent != null ? _tone : Readable(fromCover ? other : main, dark);
         _fg = _accent != null ? Mix(fg, _tone, 0.5) : fg;
-        _glow = _accent != null ? _tone : fg;
+        _glow = _accent != null || fromCover ? _tone : fg;
         _glowOk = dark;
         _font = FontOf(_style);
         (_mid, _edge) = _style switch { "Bloom" => (0.14, 0.34), "Focus" => (0.0, 0.6), _ => (0.0, 0.2) };
@@ -632,6 +633,7 @@ public class LyricsView : Grid
         for (var k = 0; k < 3; k++)
         {
             var dot = Text("•", _ls * 1.3, FontWeights.Bold, Sung, Sung);
+            dot.E1!.Color = dot.Dim = dot.E0!.Color;
             dot.El.Margin = new Thickness(0, 0, _ls * 0.12, 0);
             ((TextBlock)dot.El).LineHeight = _ls * 0.9;
             dot.A = k == 0 ? a : ends[k - 1];
@@ -724,11 +726,11 @@ public class LyricsView : Grid
             {
                 lv.State = state;
                 var near = state == 1 || lv.Hover;
-                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 2 ? 0.28 : 0.55, Spring.Snappy);
+                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 2 ? 0.28 : 0.55, near || state != 2 ? Spring.Snappy : Leave);
                 if (lv.Zoom != null) // Focus, Spicy: the current line steps forward, the rest back
                 {
-                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : IdleZoom, Spring.Smooth);
-                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleYProperty, near ? 1 : IdleZoom, Spring.Smooth);
+                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : IdleZoom, near || state != 2 ? Spring.Smooth : Leave);
+                    Motion.Animate(lv.Zoom, ScaleTransform.ScaleYProperty, near ? 1 : IdleZoom, near || state != 2 ? Spring.Smooth : Leave);
                 }
             }
 
@@ -755,7 +757,7 @@ public class LyricsView : Grid
             {
                 var d = Math.Abs(k - cur);
                 var line = _lines[k];
-                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d + (k < cur ? 0.6 : 0), 7);
+                var r = line.Hover || cur < 0 || d == 0 || Motion.Lite ? 0 : _style is "Spicy" or "Focus" ? Math.Min(BlurStep * d + (k < cur ? 0.6 : 0), 7) : Math.Min(0.8 * d, 3);
                 // an attached effect renders the line off-screen every frame even at radius 0: only lines that are blurred
                 // (or still un-blurring) carry it, and far lines are faint anyway
                 if (d > 8)

@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.6
+
+<!-- ru -->
+- Боковые панели открываются и закрываются без подтормаживаний: сцена больше не перестраивается на каждом кадре.
+- Текст: точки паузы и свечение берут цвет обложки, когда текст в цвет обложки; отыгравшая строка уходит плавнее; лёгкое размытие соседних строк во всех стилях (кроме облегчённого режима).
+
+<!-- en -->
+- Side panels open and close without stutter: the stage is no longer re-laid out every frame.
+- Lyrics: interlude dots and glow follow the cover color when the text does; a finished line fades out more gently; a light blur on neighbouring lines in every style (except light mode).
+
 ## 2.3.5
 
 <!-- ru -->

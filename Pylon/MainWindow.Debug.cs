@@ -160,7 +160,7 @@ public partial class MainWindow
                                 { Snap(this, Path.ChangeExtension(outFile, $".panel{shots}.png")); shots++; }
                             }
                             var smooth = widths.Zip(widths.Skip(1), (a, b) => b >= a - 0.05).All(v => v)
-                                && widths.Any(w => w > 5 && w < Sidebar.Width - 5);
+                                && widths.All(w => Math.Abs(w - Sidebar.Width) < 1);
                             var opened = Math.Abs(SidebarHost.Width - Sidebar.Width) < 1;
                             ToggleSidebar(); await Settle(80); var before = SidebarHost.Width; ToggleSidebar();
                             var reversed = Math.Abs(before - SidebarHost.Width) < 0.001;
