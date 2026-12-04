@@ -158,7 +158,9 @@ public partial class MainWindow : Window
         ErrorLog.Show = text => Osd(text, 6);
         RemotePane.AvailabilityChanged += ApplyLayout;
         RemotePane.Closed += CloseOtherPlayer;
+        Scene.Opacity = SceneView.Brightness;
         LyricsToolsBar.Children.Add(LyricsTools.StyleButton());
+        LyricsToolsBar.Children.Add(LyricsTools.VizButton(() => ArtImage.Source as BitmapSource, () => _mp.IsPlaying));
         LyricsToolsBar.Children.Add(LyricsTools.OnlyButton(OpenLyricsWindow));
         Motion.AsleepChanged += WatchOtherPlayers;
         Scene.Cover = () => ArtFrame.IsVisible && ArtFrame.ActualWidth > 0 ? ArtFrame.TransformToVisual(Scene).TransformBounds(new Rect(ArtFrame.RenderSize)) : null;
@@ -2095,7 +2097,8 @@ public partial class MainWindow : Window
                 var fontKey = "lyrics.font." + Settings.Str("lyrics.style");
                 if (Settings.Str(fontKey) != Settings.Str("lyrics.font")) Settings.Set(fontKey, Settings.Str("lyrics.font"));
                 break;
-            case "ui.scene" or "ui.scenefps": Scene.Restyle(); break;
+            case "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors": Scene.Restyle(); break;
+            case "ui.sceneopacity": Scene.Opacity = SceneView.Brightness; break;
             case "ui.decorations" or "library.enabled" or "ui.cover" or "ui.spectrum" or "ui.spectrumstyle" or "ui.videobg" or "ui.musicbg" or "remote.auto" or "ui.livebg" or "ui.lyrics" or "ui.fscontrols" or "ui.fsopacity": ApplyLayout(); break;
             case "playback.ownengine": EnsureOwnEngine(); break;
             case "ui.titlefile": if (_index >= 0) TitleText.Text = Settings.Bool(key) ? _title : "Pylon"; break;
@@ -3645,6 +3648,7 @@ public partial class MainWindow : Window
         [
             LyricsMenu(),
             .. RadioMenuItems(path),
+            Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center, ArtImage.Source as BitmapSource, _mp.IsPlaying)),
             Sub("Visualizer", null, [
                 .. new[] { "Off", "Bars", "Mirror", "Wave", "Pulse" }.Select(v => (object)Item(v, null, null, () =>
                 {

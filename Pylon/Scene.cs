@@ -30,6 +30,31 @@ public class SceneView : FrameworkElement
     /// <summary>The cover's most colorful tone (the accent without a cover).</summary>
     public Color Main => _a;
 
+    /// <summary>Panel previews: draw this style whatever the setting says, at most MaxFps, from one shared band reading.</summary>
+    public string? ForceStyle;
+    public double MaxFps = 240;
+    BitmapSource? _src;
+    string _colors = "";
+    double _gain = 1;
+    string StyleNow => ForceStyle ?? Style;
+    bool Shown => ForceStyle != null ? !PowerPolicy.Economy : On;
+    public static double Brightness => Math.Clamp(Settings.Num("ui.sceneopacity"), 0.2, 1);
+    static double[] _shared = [];
+    static long _sharedAt;
+
+    double[] Read()
+    {
+        if (ForceStyle == null) return AudioTap.Bands(Bands);
+        if (Environment.TickCount64 - _sharedAt > 30) { _sharedAt = Environment.TickCount64; _shared = AudioTap.Bands(Bands); }
+        return _shared;
+    }
+
+    void Load()
+    {
+        _fps = Math.Clamp(Settings.Num("ui.scenefps"), 15, 240);
+        _gain = Math.Clamp(Settings.Num("ui.scenegain"), 0.5, 2);
+    }
+
     public static string Style => Settings.Str("ui.scene");
     public static bool On => !PowerPolicy.Economy && Style is "Bio" or "Wave" or "Bloom" or "Ripple" or "Radial" or "Aurora" or "Horizon" or "Flow" or "Liquid" or "Rings" or "Crown" or "Voice" or "Orbits";
 
@@ -38,15 +63,18 @@ public class SceneView : FrameworkElement
         IsHitTestVisible = false;
         IsVisibleChanged += (_, _) => Sync();
         Motion.AsleepChanged += Sync;
-        _fps = Math.Clamp(Settings.Num("ui.scenefps"), 15, 240);
+        Load();
     }
+
+    /// <summary>For short-lived previews: stop and let go of the static event.</summary>
+    public void Detach() { Active = Idle = false; Motion.AsleepChanged -= Sync; }
 
     public bool Active { get => _active; set { if (_active != value) { _active = value; Sync(); } } }
     public bool Idle { get => _idle; set { if (_idle != value) { _idle = value; Sync(); } } }
 
     void Sync()
     {
-        var shown = IsVisible && !Motion.Asleep && On;
+        var shown = IsVisible && !Motion.Asleep && Shown;
         var tap = _active && shown;
         if (tap != _tapped)
         {
@@ -70,7 +98,8 @@ public class SceneView : FrameworkElement
     /// <summary>The style or the frame rate changed in Settings or the menu.</summary>
     public void Restyle()
     {
-        _fps = Math.Clamp(Settings.Num("ui.scenefps"), 15, 240);
+        Load();
+        if (Settings.Str("ui.scenecolors") != _colors) SetCover(_src);
         Sync();
         InvalidateVisual();
     }
@@ -79,7 +108,9 @@ public class SceneView : FrameworkElement
     public void SetCover(BitmapSource? cover)
     {
         var accent = (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
-        (_a, _b) = cover == null ? (accent, Shift(accent)) : Palette(cover, accent);
+        _src = cover;
+        _colors = Settings.Str("ui.scenecolors");
+        (_a, _b) = cover == null || _colors == "accent" ? (accent, Shift(accent)) : Palette(cover, accent);
         var clear = Color.FromArgb(0, _a.R, _a.G, _a.B);
         _fillA = Frozen(new SolidColorBrush(_a));
         _fillB = Frozen(new SolidColorBrush(_b));
@@ -190,16 +221,19 @@ public class SceneView : FrameworkElement
         var now = _clock.Elapsed.TotalSeconds;
         var dt = now - _last;
         // Rendering fires at the monitor's rate (180 Hz here): only every frame-rate step does the work
-        var fps = Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, 30);
+        var fps = Math.Min(MaxFps, Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, 30));
         if (dt < 1 / (fps + 1)) return;
         _last = now;
         dt = Math.Min(dt, 0.25);
         if (_active)
         {
-            var bands = AudioTap.Bands(Bands);
+            var bands = Read();
             var fall = 0.02 * dt * 60;
             for (var i = 0; i < Bands; i++)
-                _levels[i] = bands[i] > _levels[i] ? _levels[i] + (bands[i] - _levels[i]) * 0.55 : Math.Max(bands[i], _levels[i] - fall);
+            {
+                var v = Math.Min(1, bands[i] * _gain);
+                _levels[i] = v > _levels[i] ? _levels[i] + (v - _levels[i]) * 0.55 : Math.Max(v, _levels[i] - fall);
+            }
         }
         else
             for (var i = 0; i < Bands; i++) // paused: a slow breathing, levels ease into it
@@ -218,7 +252,7 @@ public class SceneView : FrameworkElement
         _high += (high - _high) * Math.Min(1, dt * 4);
         for (var i = 0; i < Bands; i++) // neighbours averaged: rims swell in waves, not spikes
             _smooth[i] = (_levels[Math.Max(0, i - 2)] + 2 * _levels[Math.Max(0, i - 1)] + 3 * _levels[i] + 2 * _levels[Math.Min(Bands - 1, i + 1)] + _levels[Math.Min(Bands - 1, i + 2)]) / 9;
-        switch (Style)
+        switch (StyleNow)
         {
             case "Bio": MoveMotes(dt); break;
             case "Ripple": MoveRings(dt, now); break;
@@ -230,10 +264,10 @@ public class SceneView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (!_hooked || ActualWidth <= 0 || !On) return;
+        if (!_hooked || ActualWidth <= 0 || !Shown) return;
         if (_fillA == null) SetCover(null);
         double w = ActualWidth, h = ActualHeight;
-        switch (Style)
+        switch (StyleNow)
         {
             case "Bio": Bio(dc, w, h); break;
             case "Wave": Wave(dc, w, h); break;

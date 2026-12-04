@@ -71,6 +71,7 @@ public partial class MainWindow
                 case "folder": if (Sidebar.Visibility != Visibility.Visible) ToggleSidebar(); Sidebar.ShowFolder(arg); break;
                 case "search": Sidebar.OpenSearch(); ((TextBox)Sidebar.FindName("SearchBox")).Text = arg; break;
                 case "menu": MenuBtn_Click(MenuBtn, new RoutedEventArgs()); break;
+                case "vizpanel": VizPanel.Show(MenuBtn, System.Windows.Controls.Primitives.PlacementMode.Bottom, ArtImage.Source as System.Windows.Media.Imaging.BitmapSource, true); break;
                 case "ctx": Stage_RightClick(Stage, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = MouseRightButtonUpEvent }); break;
                 case "minimal": _minimal = true; ApplyLayout(); break;
                 case "mini": ToggleMiniplayer(); break;

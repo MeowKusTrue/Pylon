@@ -1483,5 +1483,15 @@
   "Open in app": "Open in app",
   "Reload lyrics": "Reload lyrics",
   "Find in my library": "Find in my library",
-  "Lyrics text": "Text"
+  "Lyrics text": "Text",
+  "Behind the cover": "Behind the cover",
+  "Under the cover": "Under the cover",
+  "Fine tuning": "Fine tuning",
+  "Sensitivity": "Sensitivity",
+  "Frames per second": "Frames per second",
+  "From cover": "From cover",
+  "Accent": "Accent",
+  "Visualization…": "Visualization…",
+  "Animation behind the cover while music plays, in the cover's colors.": "Animation behind the cover while music plays, in the cover's colors.",
+  "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.": "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."
 }

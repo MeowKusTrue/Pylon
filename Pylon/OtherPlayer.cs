@@ -232,6 +232,16 @@ public static class LyricsTools
         return b;
     }
 
+    public static ToggleButton VizButton(Func<System.Windows.Media.Imaging.BitmapSource?> cover, Func<bool> playing)
+    {
+        var b = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "waveform", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Visualization"), VerticalAlignment = VerticalAlignment.Center };
+        void Mark() => b.IsChecked = Settings.Str("ui.scene") != "Off" || Spectrum.On;
+        Mark();
+        Settings.Changed += _ => Mark();
+        b.Click += (_, _) => { Mark(); VizPanel.Show(b, PlacementMode.Bottom, cover(), playing()); };
+        return b;
+    }
+
     public static Button OnlyButton(Action open)
     {
         var b = Btn("microphone-stage", "Lyrics only");
@@ -286,7 +296,7 @@ public sealed class RemoteView : Grid
     readonly VolumeBar _vol = new() { VerticalAlignment = VerticalAlignment.Center, AutomationMaximum = 100 };
     readonly ToggleButton _volMute = new() { Tag = "speaker-high", Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(0, 0, 8, 0), ToolTip = L.T("Mute"), VerticalAlignment = VerticalAlignment.Center };
     readonly Spectrum _viz = new() { Height = 64, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(40, 0, 40, 14), Opacity = 0.5 };
-    readonly SceneView _scene = new() { Opacity = 0.7 };
+    readonly SceneView _scene = new() { Opacity = SceneView.Brightness };
     readonly Grid _layout;
     string? _proc;
     bool _spotify, _spotifyReset;
@@ -454,6 +464,7 @@ public sealed class RemoteView : Grid
         _lyrics.Seek += s => { s -= LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0; _position = s; _at = DateTime.UtcNow; _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks); };
         _lyrics.Margin = new Thickness(0, 12, 0, 0);
         _lyricTools.Children.Add(LyricsTools.StyleButton());
+        _lyricTools.Children.Add(LyricsTools.VizButton(() => _cover.Source as BitmapSource, () => _playing && (Spectrum.On || SceneView.On)));
         _lyricTools.Children.Add(LyricsTools.OnlyButton(() => (Window.GetWindow(this) as MainWindow)?.OpenLyricsWindow()));
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Children = { _lyricsTab, _queueTab, _mixerTab, _lyricTools } };
         var right = new DockPanel();
@@ -642,7 +653,8 @@ public sealed class RemoteView : Grid
 
     void OnSetting(string key)
     {
-        if (key is "ui.scene" or "ui.scenefps") _scene.Restyle();
+        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _scene.Restyle();
+        if (key == "ui.sceneopacity") _scene.Opacity = SceneView.Brightness;
         if (key is "ui.scene" or "ui.spectrum" or "ui.spectrumstyle" or "*" && _session != null && _for != null) { _audioAt = 0; SyncAudio(true); }
     }
 

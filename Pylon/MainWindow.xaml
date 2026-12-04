@@ -88,7 +88,7 @@
                 <Grid x:Name="MusicView" Visibility="Collapsed" ClipToBounds="True">
                     <Rectangle x:Name="MusicBg" Fill="{DynamicResource StageBg}"/>
                     <local:Backdrop x:Name="ArtBackdrop" Opacity="0.32"/>
-                    <local:SceneView x:Name="Scene" Opacity="0.7"/>
+                    <local:SceneView x:Name="Scene"/>
                     <local:Spectrum x:Name="MusicSpectrum" Height="64" VerticalAlignment="Bottom" Margin="40,0,40,14" Opacity="0.5"/>
                     <Grid x:Name="MusicLayout" Margin="40,72,40,24" SizeChanged="MusicLayout_SizeChanged">
                         <Grid.ColumnDefinitions>

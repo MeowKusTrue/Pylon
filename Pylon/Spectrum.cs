@@ -84,8 +84,12 @@ public class Spectrum : FrameworkElement
             return;
         }
         var bands = AudioTap.Bands(Bars);
+        var gain = Math.Clamp(Settings.Num("ui.scenegain"), 0.5, 2);
         for (var i = 0; i < Bars; i++)
-            _levels[i] = bands[i] > _levels[i] ? _levels[i] + (bands[i] - _levels[i]) * 0.6 : Math.Max(bands[i], _levels[i] - fall); // quick rise, slow fall
+        {
+            var v = Math.Min(1, bands[i] * gain);
+            _levels[i] = v > _levels[i] ? _levels[i] + (v - _levels[i]) * 0.6 : Math.Max(v, _levels[i] - fall); // quick rise, slow fall
+        }
         _phase += (now - _last) * (0.6 + 2.4 * _levels.Average()); // "Pulse" drifts faster when the music is loud
         _last = now;
         InvalidateVisual();
@@ -112,7 +116,7 @@ public class Spectrum : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         if (!_hooked || ActualWidth <= 0) return;
-        var color = Tint ?? (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
+        var color = (Settings.Str("ui.scenecolors") == "accent" ? null : Tint) ?? (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
         if (_brush?.Color != color) { _brush = new SolidColorBrush(color); _brush.Freeze(); } // not a new brush 30 times a second
         double w = ActualWidth, h = ActualHeight;
         switch (Style)
