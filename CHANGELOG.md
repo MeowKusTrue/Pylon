@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.1
+
+<!-- ru -->
+- Окно «Только текст»: три вида на выбор (Spicy, «Живой», «Сцена»), прозрачность окна, свои кнопки окна и управление воспроизведением при наведении.
+- Текст в плеере и в окне «Только текст» выглядит одинаково: мягкое сглаживание шрифта, сильнее свечение активной строки, перенесённые строки по центру.
+- Тексты Spicy находятся чаще: артист на латинице и кириллице считается одним («Eldzhey» = «Элджей»); поиск ждёт длительность трека и не берёт Spotify ID прошлого трека.
+- Громкость Spotify меняется ползунком в самом Spotify; если его не найти — как раньше, через микшер.
+
+<!-- en -->
+- Lyrics-only window: three looks (Spicy, Live, Stage), window transparency, its own window buttons and playback controls on hover.
+- Lyrics look the same in the player and the lyrics-only window: smoother font rendering, stronger glow on the active line, wrapped lines centred.
+- Spicy lyrics are found more often: an artist in Latin and Cyrillic script counts as one; the lookup waits for the track length and no longer uses the previous track's Spotify ID.
+- Spotify volume now moves Spotify's own slider, falling back to the mixer if the slider isn't found.
+
 ## 2.3.0
 
 <!-- ru -->
