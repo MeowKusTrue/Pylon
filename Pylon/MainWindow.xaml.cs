@@ -3825,11 +3825,11 @@ public partial class MainWindow : Window
         {
             PlacementTarget = anchor,
             Placement = below ? (anchor.IsDescendantOf(Sidebar) ? PlacementMode.Right : PlacementMode.Bottom) : PlacementMode.Top,
-            VerticalOffset = below ? 6 : -4,
+            VerticalOffset = below ? 12 : -4,
         };
         // it stays inside the window and scrolls (24 of its height is the shadow's margin)
         var top = anchor.TranslatePoint(new Point(), this).Y;
-        var room = cm.Placement switch { PlacementMode.Top => top, PlacementMode.Bottom => ActualHeight - top - anchor.ActualHeight - 6, _ => ActualHeight - top } + 24 - 8;
+        var room = cm.Placement switch { PlacementMode.Top => top, PlacementMode.Bottom => ActualHeight - top - anchor.ActualHeight - 12, _ => ActualHeight - top } + 24 - 8;
         cm.MaxHeight = Math.Max(240, room);
         foreach (var i in items) cm.Items.Add(i);
         cm.IsOpen = true;

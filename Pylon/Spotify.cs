@@ -259,7 +259,7 @@ public sealed class LyricsOnlyWindow : Window
     readonly System.Windows.Media.Effects.DropShadowEffect _shadow = new() { ShadowDepth = 0, BlurRadius = 10, Opacity = 0.7, Color = Colors.Black, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
     readonly DispatcherTimer _sample;
     IntPtr _hwnd;
-    bool _dark, _excluded;
+    bool _dark;
     readonly Backdrop _back = new();
     readonly System.Windows.Shapes.Rectangle _shade = new();
     readonly Grid _layer = new() { Background = Brushes.Black };
@@ -268,15 +268,18 @@ public sealed class LyricsOnlyWindow : Window
     readonly TextBlock _stageLine = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
     readonly DockPanel _side = new() { Margin = new Thickness(20, 16, 20, 8) };
     readonly StackPanel _stage = new() { Margin = new Thickness(24, 28, 24, 8) };
-    readonly StackPanel _controls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 22), Opacity = 0, IsHitTestVisible = false };
-    readonly StackPanel _winBtns = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0), Opacity = 0, IsHitTestVisible = false };
-    readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 12, 0) };
+    readonly StackPanel _controls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16) };
+    readonly System.Windows.Shapes.Rectangle _progFill = new() { HorizontalAlignment = HorizontalAlignment.Left, Fill = Brushes.White, RadiusX = 1.5, RadiusY = 1.5 };
+    readonly Grid _prog = new() { Height = 3, Margin = new Thickness(24, 0, 24, 12) };
+    readonly Grid _strip = new() { Height = 130, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0, IsHitTestVisible = false, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(153, 0, 0, 0), 90) };
+    readonly Border _root = new();
+    Popup? _menu;
+    readonly StackPanel _winBtns = new() { Orientation = Orientation.Horizontal, Opacity = 0, IsHitTestVisible = false };
+    readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 16, 0) };
     Button _play = null!;
     readonly DispatcherTimer _hover;
-    Point _lastPos;
-    DateTime _moved;
     bool _full;
-    readonly Button _source = new() { Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Button _source = new() { Height = 30, Padding = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
     string? _for, _key;
     object? _shown;
     bool _own;
@@ -336,15 +339,14 @@ public sealed class LyricsOnlyWindow : Window
         _stageLine.SetResourceReference(TextBlock.ForegroundProperty, "FgA0");
         _source.SetResourceReference(StyleProperty, "SecondaryButton");
         foreach (var (k, a) in new[] { ("FgA0", 245), ("FgA1", 204), ("FgA2", 179), ("FgA3", 128) }) _source.Resources[k] = new SolidColorBrush(Color.FromArgb((byte)a, 255, 255, 255));
-        _source.Click += (_, _) => _ = ShowMenu();
+        _source.Click += (_, _) => _ = ShowMenu(true, _tools);
         var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Margin = new Thickness(0, 0, 14, 0) };
         DockPanel.SetDock(art, Dock.Left);
         _pin = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "push-pin", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Keep window above other windows"), IsChecked = Topmost, VerticalAlignment = VerticalAlignment.Center };
         _pin.Click += (_, _) => { Topmost = _pin.IsChecked == true; Settings.Set("lyricswin.ontop", Topmost); };
-        _pin.Margin = new Thickness(6, 0, 0, 0);
         Button Small(string glyph, string tip, Action click)
         {
-            var b = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(6, 0, 0, 0), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
+            var b = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
             b.Click += (_, _) => click();
             return b;
         }
@@ -357,10 +359,12 @@ public sealed class LyricsOnlyWindow : Window
         _winBtns.Children.Add(Small("minus", "Minimize", () => WindowState = WindowState.Minimized));
         _winBtns.Children.Add(Small("square", "Maximize", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized));
         _winBtns.Children.Add(Small("x", "Close", Close));
-        _tools.Children.Add(LyricsTools.StyleButton());
+        _tools.Children.Add(Small("sliders-horizontal", "Style right here", () => _ = ShowMenu(false, _tools)));
         _tools.Children.Add(_pin);
         _tools.Children.Add(_source);
         _tools.Children.Add(_winBtns);
+        foreach (var row in new[] { _tools, _winBtns })
+            for (var i = 0; i < row.Children.Count; i++) ((FrameworkElement)row.Children[i]).Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(_tools, true);
         _side.Margin = new Thickness(20, 16, 310, 8);
         _side.VerticalAlignment = _stage.VerticalAlignment = VerticalAlignment.Top;
@@ -383,7 +387,15 @@ public sealed class LyricsOnlyWindow : Window
         ui.Children.Add(_lyrics);
         ui.Children.Add(_side);
         ui.Children.Add(_stage);
-        Content = new Grid { Children = { _layer, _tint, ui, _controls, _tools } };
+        foreach (var k in new[] { "FgA0", "FgA1", "FgA2", "FgA3" }) _strip.Resources[k] = White(k == "FgA0" ? (byte)245 : k == "FgA1" ? (byte)204 : k == "FgA2" ? (byte)179 : (byte)128);
+        _strip.Resources["Hover"] = White(36);
+        _prog.Children.Add(new System.Windows.Shapes.Rectangle { Fill = White(70), RadiusX = 1.5, RadiusY = 1.5 });
+        _prog.Children.Add(_progFill);
+        _strip.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { _prog, _controls } });
+        _root.Child = new Grid { Children = { _layer, _tint, ui, _strip, _tools } };
+        _root.SizeChanged += (_, _) => UpdateClip();
+        StateChanged += (_, _) => UpdateClip();
+        Content = _root;
         if (_bg != "cover") _title.Effect = _artist.Effect = _stageLine.Effect = _shadow;
         ApplyLook();
         SetInk(WantDark, false);
@@ -400,7 +412,7 @@ public sealed class LyricsOnlyWindow : Window
             else return;
             e.Handled = true;
         };
-        MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_controls.IsMouseOver && !_tools.IsMouseOver) ToggleFullscreen(); };
+        MouseDoubleClick += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_strip.IsMouseOver && !_tools.IsMouseOver) ToggleFullscreen(); };
         MouseRightButtonUp += (_, e) => { e.Handled = true; _ = ShowMenu(); };
         _lyrics.Seek += s =>
         {
@@ -424,12 +436,22 @@ public sealed class LyricsOnlyWindow : Window
             if (_bg == "acrylic")
             {
                 System.Windows.Interop.HwndSource.FromHwnd(_hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
+                SetWindowLong(_hwnd, -16, GetWindowLong(_hwnd, -16) & ~0x80000); // no WS_SYSMENU: DWM stops drawing its own caption buttons over the extended frame
+                PreviewKeyDown += (_, e) => { if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; Close(); } };
                 var backdrop = 3; // DWMSBT_TRANSIENTWINDOW: acrylic
                 DwmSetWindowAttribute(_hwnd, 38, ref backdrop, sizeof(int));
             }
+            if (!Alpha) { var round = 2; DwmSetWindowAttribute(_hwnd, 33, ref round, sizeof(int)); }
             Dwm();
         };
         Loaded += async (_, _) => { Sample(); await Refresh(); };
+    }
+
+    void UpdateClip()
+    {
+        if (!Alpha) return;
+        var r = WindowState == WindowState.Normal && !_full ? 8 : 0;
+        _root.Clip = new RectangleGeometry(new Rect(0, 0, _root.ActualWidth, _root.ActualHeight), r, r);
     }
 
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -483,6 +505,8 @@ public sealed class LyricsOnlyWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
@@ -494,31 +518,26 @@ public sealed class LyricsOnlyWindow : Window
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc, int x, int y);
 
     /// <summary>
-    /// Once a second, with the window hidden from screen capture (WDA_EXCLUDEFROMCAPTURE), the screen behind it is shrunk
-    /// into 32×32 pixels and averaged: bright behind = dark text. 0.55 / 0.45 keeps it from flickering at the border.
+    /// Every couple of seconds the window hides from screen capture (WDA_EXCLUDEFROMCAPTURE) for a moment only, the screen behind it
+    /// is shrunk into 32×32 pixels and averaged, and capture is allowed again, so screenshots and recordings still show the window.
+    /// Bright behind = dark text; 0.55 / 0.45 keeps it from flickering at the border.
     /// </summary>
     void Sample()
     {
-        if (_hwnd == IntPtr.Zero) return;
-        var on = _bg != "cover" && TextMode == "auto";
-        if (on != _excluded)
-        {
-            if (SetWindowDisplayAffinity(_hwnd, on ? 0x11u : 0)) _excluded = on;
-            else if (on) return;
-        }
-        if (!on || !_excluded || WindowState == WindowState.Minimized || !IsVisible) return;
+        if (_hwnd == IntPtr.Zero || _sampling) return;
+        if (_bg == "cover" || TextMode != "auto" || WindowState == WindowState.Minimized || !IsVisible) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         var (w, h) = ((int)(ActualWidth * dpi.DpiScaleX), (int)(ActualHeight * dpi.DpiScaleY));
-        if (w < 8 || h < 8) return;
-        if (_sampling) return;
+        if (w < 8 || h < 8 || !SetWindowDisplayAffinity(_hwnd, 0x11)) return;
         _sampling = true;
         var at = PointToScreen(new Point(0, 0));
         var tint = Tint;
-        Task.Run(() => Luminance((int)at.X, (int)at.Y, w, h)).ContinueWith(t =>
+        Task.Run(async () => { await Task.Delay(80); return Luminance((int)at.X, (int)at.Y, w, h); }).ContinueWith(t =>
         {
             Dispatcher.BeginInvoke(() =>
             {
                 _sampling = false;
+                if (_hwnd != IntPtr.Zero) SetWindowDisplayAffinity(_hwnd, 0);
                 if (!t.IsCompletedSuccessfully || t.Result is not { } sum || !IsLoaded || _bg == "cover" || TextMode != "auto") return;
                 var lum = sum / 1024 / 255 * (1 - tint);
                 if (!_dark && lum > 0.55) SetInk(true, true);
@@ -603,14 +622,34 @@ public sealed class LyricsOnlyWindow : Window
         e.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(150)));
     }
 
+    void UpdateProgress()
+    {
+        var f = 0.0;
+        var ok = _own;
+        if (_own) f = _main.Seek.Value;
+        else
+        {
+            try
+            {
+                var t = _session?.GetTimelineProperties();
+                var d = t == null ? 0 : (t.EndTime - t.StartTime).TotalSeconds;
+                if (d > 0) (f, ok) = (Now / d, true);
+            }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+        _prog.Visibility = ok ? Visibility.Visible : Visibility.Hidden;
+        _progFill.Width = Math.Clamp(double.IsNaN(f) ? 0 : f, 0, 1) * _prog.ActualWidth;
+    }
+
     void HoverTick()
     {
         if (WindowState == WindowState.Minimized) return;
         var p = Mouse.GetPosition(this);
         var over = p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y < ActualHeight;
-        if (p != _lastPos) { _lastPos = p; _moved = DateTime.UtcNow; }
-        Fade(_controls, over && (DateTime.UtcNow - _moved < TimeSpan.FromSeconds(1.5) || _controls.IsMouseOver));
+        var near = over && (p.Y > ActualHeight * 0.7 || _strip.IsMouseOver);
+        Fade(_strip, near);
         Fade(_winBtns, over);
+        if (near) UpdateProgress();
         var tag = (_own ? _main.PlaysNow : _playing) ? "pause-fill" : "play-fill";
         if ((string)_play.Tag != tag) _play.Tag = tag;
     }
@@ -638,9 +677,10 @@ public sealed class LyricsOnlyWindow : Window
         _ = _session.TryTogglePlayPauseAsync();
     }
 
-    /// <summary>The settings card: background, look, tint, text colour, source, keep above, full screen. Everything applies at once.</summary>
-    async Task ShowMenu()
+    /// <summary>The one settings card (header button, right click, source chip): background, text colour, lyrics style, source, window. Everything applies at once.</summary>
+    async Task ShowMenu(bool toSource = false, UIElement? at = null)
     {
+        if (_menu is { IsOpen: true }) _menu.IsOpen = false;
         var sources = new List<(string Name, string Value)> { (L.T("Auto"), "auto"), ("Pylon", "pylon") };
         try
         {
@@ -655,19 +695,22 @@ public sealed class LyricsOnlyWindow : Window
         var panel = new StackPanel();
         var card = new Border
         {
-            Width = 328, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 4, 12, 12), Margin = new Thickness(0, 0, 16, 20),
+            Width = 340, CornerRadius = new CornerRadius(12), Padding = new Thickness(16, 4, 16, 14), Margin = new Thickness(0, 0, 16, 20),
             Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x1E, 0x1E, 0x22)), BorderBrush = White(30), BorderThickness = new Thickness(1),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 18, ShadowDepth = 6, Direction = 270, Opacity = 0.5 },
-            Child = new ScrollViewer { MaxHeight = Math.Max(240, ActualHeight - 40), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel },
+            Child = new ScrollViewer { MaxHeight = Math.Max(240, ActualHeight - 40), VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = panel },
         };
         (card.Resources["FgA0"], card.Resources["FgA1"], card.Resources["FgA2"], card.Resources["FgA3"], card.Resources["Hover"]) = (White(245), White(204), White(179), White(128), White(36));
         (card.Resources["BgB1"], card.Resources["BgB2"]) = (new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)), new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3E)));
         System.Windows.Documents.TextElement.SetForeground(card, White(230));
         System.Windows.Documents.TextElement.SetFontFamily(card, FontFamily);
         System.Windows.Documents.TextElement.SetFontSize(card, 13);
-        var popup = new Popup { AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.MousePoint, PlacementTarget = this, Child = card };
+        var popup = _menu = new Popup { AllowsTransparency = true, StaysOpen = false, Child = card };
+        if (at is FrameworkElement target) (popup.PlacementTarget, popup.Placement, popup.HorizontalOffset) = (target, PlacementMode.Bottom, target.ActualWidth - 356);
+        else (popup.PlacementTarget, popup.Placement) = (this, PlacementMode.MousePoint);
 
-        void Head(string text) => panel.Children.Add(new TextBlock { Text = L.T(text), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = White(128), Margin = new Thickness(4, 12, 0, 6) });
+        void Head(string text) => panel.Children.Add(new TextBlock { Text = L.T(text), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = White(128), Margin = new Thickness(0, 12, 0, 6) });
+        void Label(string text) => panel.Children.Add(new TextBlock { Text = L.T(text), Foreground = White(179), Margin = new Thickness(0, 8, 0, 6) });
         // one group: radio buttons with no GroupName only exclude each other within their own parent
         FrameworkElement Segments(Panel host, (string Label, string Value)[] options, string current, Action<string> pick)
         {
@@ -681,7 +724,7 @@ public sealed class LyricsOnlyWindow : Window
         }
         void Row(string text, FrameworkElement control)
         {
-            var row = new DockPanel { Margin = new Thickness(4, 6, 0, 0) };
+            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(control, Dock.Right);
             row.Children.Add(control);
             row.Children.Add(new TextBlock { Text = L.T(text), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
@@ -699,13 +742,13 @@ public sealed class LyricsOnlyWindow : Window
         }));
         if (_bg == "cover")
         {
-            Head("Look");
+            Label("Look");
             panel.Children.Add(Segments(new UniformGrid { Rows = 1 }, [(L.T("Spicy"), "spicy"), (L.T("Live"), "live"), (L.T("Stage"), "stage")], Look, v => { Settings.Set("lyricswin.look", v); ApplyLook(); }));
         }
         else
         {
-            Head("Tint");
-            var tint = new Slider { Style = St("SettingsSlider"), Minimum = 0, Maximum = 60, Value = Tint * 100, Margin = new Thickness(4, 0, 4, 0) };
+            Label("Tint");
+            var tint = new Slider { Style = St("SettingsSlider"), Minimum = 0, Maximum = 60, Value = Tint * 100 };
             tint.ValueChanged += (_, e) => _tint.Opacity = e.NewValue / 100;
             popup.Closed += (_, _) => Settings.Set("lyricswin.tint", _tint.Opacity);
             panel.Children.Add(tint);
@@ -732,10 +775,15 @@ public sealed class LyricsOnlyWindow : Window
             panel.Children.Add(manual);
         }
 
+        Head("Lyrics text");
+        LyricsTools.AddRows(panel);
+
         Head("Lyrics source");
-        var list = new StackPanel();
-        Segments(list, sources.Select(s => (s.Name, s.Value)).ToArray(), Source, v => { Settings.Set("lyricswin.source", v); _ = Refresh(); });
-        panel.Children.Add(list);
+        var src = new ComboBox { Style = St("Dropdown") };
+        foreach (var (name, value) in sources) src.Items.Add(new ComboBoxItem { Content = name, Tag = value });
+        src.SelectedItem = src.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == Source);
+        src.SelectionChanged += (_, _) => { if (src.SelectedItem is ComboBoxItem { Tag: string v } && v != Source) { Settings.Set("lyricswin.source", v); _ = Refresh(); } };
+        panel.Children.Add(src);
 
         var top = new CheckBox { Style = St("ToggleSwitch"), IsChecked = Topmost };
         top.Click += (_, _) => { Topmost = top.IsChecked == true; _pin.IsChecked = Topmost; Settings.Set("lyricswin.ontop", Topmost); };
@@ -745,7 +793,11 @@ public sealed class LyricsOnlyWindow : Window
         full.Click += (_, _) => { popup.IsOpen = false; ToggleFullscreen(); };
         panel.Children.Add(full);
 
-        popup.Opened += (_, _) => { if (Motion.ByPointer) Motion.Pop(card, dy: -6, scale: 0.97, origin: new Point(0, 0)); };
+        popup.Opened += (_, _) =>
+        {
+            if (Motion.ByPointer) Motion.Pop(card, dy: -6, scale: 0.97, origin: new Point(0, 0));
+            if (toSource) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => src.BringIntoView()));
+        };
         popup.IsOpen = true;
     }
 

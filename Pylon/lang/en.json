@@ -1063,13 +1063,19 @@
   "Radial": "Radial",
   "Aurora": "Aurora",
   "Horizon": "Horizon",
+  "Flow": "Flow",
+  "Liquid": "Liquid",
+  "Rings": "Rings",
+  "Crown": "Crown",
+  "Voice": "Voice",
+  "Orbits": "Orbits",
   "{0} of {1} formats now open in Pylon. Windows protects the rest: pick Pylon for them in the window that opened.": "{0} of {1} formats now open in Pylon. Windows protects the rest: pick Pylon for them in the window that opened.",
   "Done: all {0} formats open in Pylon.": "Done: all {0} formats open in Pylon.",
   "Every audio and video format Pylon plays will open in Pylon, replacing the app chosen for it now. You can change any of them back in Windows' default apps.": "Every audio and video format Pylon plays will open in Pylon, replacing the app chosen for it now. You can change any of them back in Windows' default apps.",
   "Bio": "Bio",
   "Bloom": "Bloom",
   "Ripple": "Ripple",
-  "Behind the cover while music plays, in the cover's colors. Bio: living, overlapping waves round the cover. Wave: thin rings that bend with the music. Bloom: turning petals. Ripple: every bass hit sends a ring out. Radial: rays round the cover. Aurora: soft ribbons. Horizon: wide bars with a reflection.": "Behind the cover while music plays, in the cover's colors. Bio: living, overlapping waves round the cover. Wave: thin rings that bend with the music. Bloom: turning petals. Ripple: every bass hit sends a ring out. Radial: rays round the cover. Aurora: soft ribbons. Horizon: wide bars with a reflection.",
+  "Behind the cover while music plays, in the cover's colors. Bio: living, overlapping waves round the cover. Wave: thin rings that bend with the music. Bloom: turning petals. Ripple: every bass hit sends a ring out. Radial: rays round the cover. Aurora: soft ribbons. Horizon: wide bars with a reflection. Flow: soft layered waves round the cover. Liquid: drifting color blobs. Rings: thin rippling rings. Crown: a ring of dots. Voice: sine lines across the stage. Orbits: particles on orbits.": "Behind the cover while music plays, in the cover's colors. Bio: living, overlapping waves round the cover. Wave: thin rings that bend with the music. Bloom: turning petals. Ripple: every bass hit sends a ring out. Radial: rays round the cover. Aurora: soft ribbons. Horizon: wide bars with a reflection. Flow: soft layered waves round the cover. Liquid: drifting color blobs. Rings: thin rippling rings. Crown: a ring of dots. Voice: sine lines across the stage. Orbits: particles on orbits.",
   "Visualizer frame rate": "Visualizer frame rate",
   "Updates a second for the full-screen visualizer. Lower is lighter; light mode keeps it at 30.": "Updates a second for the full-screen visualizer. Lower is lighter; light mode keeps it at 30.",
   "Behind the music": "Behind the music",
@@ -1476,5 +1482,6 @@
   "Copy link": "Copy link",
   "Open in app": "Open in app",
   "Reload lyrics": "Reload lyrics",
-  "Find in my library": "Find in my library"
+  "Find in my library": "Find in my library",
+  "Lyrics text": "Text"
 }

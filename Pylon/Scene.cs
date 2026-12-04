@@ -31,7 +31,7 @@ public class SceneView : FrameworkElement
     public Color Main => _a;
 
     public static string Style => Settings.Str("ui.scene");
-    public static bool On => !PowerPolicy.Economy && Style is "Bio" or "Wave" or "Bloom" or "Ripple" or "Radial" or "Aurora" or "Horizon";
+    public static bool On => !PowerPolicy.Economy && Style is "Bio" or "Wave" or "Bloom" or "Ripple" or "Radial" or "Aurora" or "Horizon" or "Flow" or "Liquid" or "Rings" or "Crown" or "Voice" or "Orbits";
 
     public SceneView()
     {
@@ -118,6 +118,18 @@ public class SceneView : FrameworkElement
         {
             new(WithAlpha(_a, 0.6), 0), new(WithAlpha(Mix(_a, _b), 0.35), 0.7), new(WithAlpha(_b, 0.15), 1),
         }));
+        Color[] drift = [_a, _b, Mix(_a, _b), Lerp(_a, _b, 0.3), Lerp(_b, _a, 0.3)];
+        _liquid = [.. drift.Select(c => Frozen(new RadialGradientBrush(WithAlpha(c, 0.55), WithAlpha(c, 0))))];
+        _ringPens = [.. Enumerable.Range(0, 5).Select(k =>
+        {
+            var p = new Pen(Frozen(new SolidColorBrush(WithAlpha(Lerp(_a, _b, k / 4.0), 0.85 - 0.14 * k))), 2);
+            p.Freeze();
+            return p;
+        })];
+        Color[] voice = [Lerp(_a, Colors.White, 0.3), _a, Mix(_a, _b), _b];
+        double[] voiceAlpha = [0.95, 0.75, 0.6, 0.5], voiceWidth = [3, 2.5, 2, 1.5];
+        _voicePens = [.. voice.Select((c, k) => { var p = new Pen(Frozen(new SolidColorBrush(WithAlpha(c, voiceAlpha[k]))), voiceWidth[k]); p.Freeze(); return p; })];
+        SetFlowColors();
         InvalidateVisual();
     }
 
@@ -210,6 +222,8 @@ public class SceneView : FrameworkElement
         {
             case "Bio": MoveMotes(dt); break;
             case "Ripple": MoveRings(dt, now); break;
+            case "Orbits": MoveOrbits(dt); break;
+            case "Flow": MoveFlow(dt); break;
         }
         InvalidateVisual();
     }
@@ -228,6 +242,12 @@ public class SceneView : FrameworkElement
             case "Radial": Radial(dc, w, h); break;
             case "Aurora": Aurora(dc, w, h); break;
             case "Horizon": Horizon(dc, w, h); break;
+            case "Flow": Flow(dc, w, h); break;
+            case "Liquid": Liquid(dc, w, h); break;
+            case "Rings": RingsStyle(dc, w, h); break;
+            case "Crown": Crown(dc, w, h); break;
+            case "Voice": Voice(dc, w, h); break;
+            case "Orbits": Orbits(dc, w, h); break;
         }
     }
 
@@ -471,6 +491,258 @@ public class SceneView : FrameworkElement
         mirror.Freeze();
         dc.DrawGeometry(_bar, null, bars);
         dc.DrawGeometry(_reflection, null, mirror);
+    }
+
+    // ───────── Flow, Liquid, Rings, Crown, Voice, Orbits ─────────
+
+    Brush[] _liquid = [];
+    Pen[] _ringPens = [], _voicePens = [];
+    readonly double[] _orbit = new double[6];
+
+    static double Noise(double x, double y, double t) => Math.Sin(1.7 * x + t) * 0.5 + Math.Sin(2.3 * y - 1.3 * t) * 0.3 + Math.Sin(3.1 * (x + y) + 0.7 * t) * 0.2;
+
+    const int FlowN = 96;
+    readonly Color[] _flowFrom = new Color[6], _flowTo = new Color[6], _flowCur = new Color[6];
+    readonly double[] _fa = new double[3], _fr = new double[FlowN];
+    readonly Point[] _fp = new Point[FlowN];
+    Brush[] _flowFill = [];
+    static readonly Brush FlowRim = Frozen(new RadialGradientBrush(new GradientStopCollection
+    {
+        new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(0, 255, 255, 255), 0.7), new(Colors.White, 0.9), new(Color.FromArgb(0, 255, 255, 255), 1),
+    }));
+    double _flowT, _flowMix = 1;
+    bool _flowInit;
+
+    static double Hue(Color c)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
+        var h = d == 0 ? 0 : max == r ? (g - b) / d % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return (h * 60 + 360) % 360;
+    }
+
+    static Color Hsl(double h)
+    {
+        h = (h % 360 + 360) % 360 / 60;
+        var x = 1 - Math.Abs(h % 2 - 1);
+        var (r, g, b) = (int)h switch { 0 => (1.0, x, 0.0), 1 => (x, 1.0, 0.0), 2 => (0.0, 1.0, x), 3 => (0.0, x, 1.0), 4 => (x, 0.0, 1.0), _ => (1.0, 0.0, x) };
+        return Color.FromRgb((byte)(r * 255), (byte)(g * 255), (byte)(b * 255));
+    }
+
+    /// <summary>Flow colors from the cover's hue: outer blob at hue+280°, middle 60° on, inner a warm accent; each half-blended with the cover's tones.</summary>
+    void SetFlowColors()
+    {
+        var s0 = Hue(_a) + 280;
+        Color[] to = [Lerp(Hsl(s0), _a, 0.5), Lerp(Hsl(s0 + 35), _b, 0.5), Lerp(Hsl(s0 + 60), _b, 0.5), Lerp(Hsl(s0 + 95), _a, 0.5), Lerp(Hsl(25), Mix(_a, _b), 0.5), Lerp(Hsl(350), _a, 0.5)];
+        to.CopyTo(_flowTo, 0);
+        if (!_flowInit) { _flowInit = true; to.CopyTo(_flowCur, 0); _flowMix = 1; }
+        else { _flowCur.CopyTo(_flowFrom, 0); _flowMix = 0; }
+        RebuildFlow();
+    }
+
+    void RebuildFlow()
+    {
+        if (_flowMix < 1) for (var k = 0; k < 6; k++) _flowCur[k] = Lerp(_flowFrom[k], _flowTo[k], _flowMix);
+        _flowFill = [.. Enumerable.Range(0, 3).Select(i => Frozen(new LinearGradientBrush(_flowCur[2 * i], _flowCur[2 * i + 1], 90)))];
+    }
+
+    /// <summary>Envelopes (instant attack, slow release), the clock (calm when quiet or paused) and the 3 s color fade.</summary>
+    void MoveFlow(double dt)
+    {
+        for (var i = 0; i < 3; i++)
+            _fa[i] = Math.Max(_active ? i == 0 ? _bass : i == 1 ? _mid : _high : 0, _fa[i] - 0.02 * dt * 60);
+        _flowT += dt * (_active ? 0.2 + 0.6 * Math.Min(1, (_bass + _mid + _high) / 3) : 0.2);
+        if (_flowMix < 1)
+        {
+            _flowMix = Math.Min(1, _flowMix + dt / 3);
+            RebuildFlow();
+        }
+    }
+
+    static double Fade(double t) => t * t * (3 - 2 * t);
+
+    static double Hash(int x, int y, int z)
+    {
+        unchecked
+        {
+            var n = x * 374761393 + y * 668265263 + z * 1274126177;
+            n = (n ^ (n >> 13)) * 1274126177;
+            n ^= n >> 16;
+            return (n & 0xFFFFFF) / (double)0xFFFFFF;
+        }
+    }
+
+    /// <summary>Smooth 3D value noise in 0..1.</summary>
+    static double Noise3(double x, double y, double z)
+    {
+        int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y), zi = (int)Math.Floor(z);
+        double fx = Fade(x - xi), fy = Fade(y - yi), fz = Fade(z - zi);
+        static double L(double a, double b, double t) => a + (b - a) * t;
+        return L(L(L(Hash(xi, yi, zi), Hash(xi + 1, yi, zi), fx), L(Hash(xi, yi + 1, zi), Hash(xi + 1, yi + 1, zi), fx), fy),
+                 L(L(Hash(xi, yi, zi + 1), Hash(xi + 1, yi, zi + 1), fx), L(Hash(xi, yi + 1, zi + 1), Hash(xi + 1, yi + 1, zi + 1), fx), fy), fz);
+    }
+
+    /// <summary>Three turning blobs round the cover, like Yandex "My Wave": slow noise on the rim, sparks and a lit edge from bass / mids / highs.</summary>
+    void Flow(DrawingContext dc, double w, double h)
+    {
+        var (c, r0) = Center(w, h);
+        var u = r0 * 1.3;
+        var t = _flowT;
+        var n0 = Noise3(0, 0, t * 0.5);
+        double[] blobAlpha = [0.8, 0.85, 0.9];
+        for (var i = 0; i < 3; i++)
+        {
+            double ri = 0.95 - 0.15 * i, wi = 0.8 - 0.2 * i, o = 1.57 * i, rot = t * (i == 1 ? -0.2 : 0.2);
+            double ox = Math.Cos(rot) * 0.42 + o, oy = Math.Sin(rot) * 0.42 + o, react = (1 - 0.3 * i) * 0.13 * (1 + _fa[i] * 1.2);
+            double p1 = t * 0.1 + o, p2 = t * 0.13 + o * 2, p3 = t * 0.17 + o * 3, breath = Math.Sin(t + o) * 0.08;
+            for (var j = 0; j < FlowN; j++)
+            {
+                var a = 2 * Math.PI * j / FlowN;
+                double ca = Math.Cos(a), sa = Math.Sin(a);
+                var sp = (Math.Sin(3 * a + p1) + Math.Sin(7 * a + p2) + Math.Sin(13 * a + p3)) / 6 + 0.5;
+                var spark = Math.Min(0.25, (sp * 0.2 + Math.Pow(sp, 10)) * react);
+                _fr[j] = u * (ri + 0.3 * n0 + (Noise3(ca * 1.2 + ox, sa * 1.2 + oy, t * 0.5 + o) - 0.5) * 0.5 + breath + spark);
+            }
+            double[] fade = [1, 0.4, 0.22, 0.12];
+            Geometry? core = null;
+            for (var k = 3; k >= 0; k--)
+            {
+                var geo = FlowGeo(c, 1 + k * wi * 0.12);
+                if (k == 0) core = geo;
+                dc.PushOpacity(blobAlpha[i] * fade[k]);
+                dc.DrawGeometry(_flowFill[i], null, geo);
+                dc.Pop();
+            }
+            dc.PushOpacity(Math.Min(1, 0.15 + 0.3 * _fa[i]) * blobAlpha[i]);
+            dc.DrawGeometry(FlowRim, null, core);
+            dc.Pop();
+        }
+    }
+
+    Geometry FlowGeo(Point c, double scale)
+    {
+        for (var j = 0; j < FlowN; j++)
+        {
+            var a = 2 * Math.PI * j / FlowN;
+            _fp[j] = new Point(c.X + Math.Cos(a) * _fr[j] * scale, c.Y + Math.Sin(a) * _fr[j] * scale);
+        }
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+        {
+            g.BeginFigure(new Point((_fp[FlowN - 1].X + _fp[0].X) / 2, (_fp[FlowN - 1].Y + _fp[0].Y) / 2), true, true);
+            for (var j = 0; j < FlowN; j++)
+            {
+                var n = _fp[(j + 1) % FlowN];
+                g.QuadraticBezierTo(_fp[j], new Point((_fp[j].X + n.X) / 2, (_fp[j].Y + n.Y) / 2), true, true);
+            }
+        }
+        geo.Freeze();
+        return geo;
+    }
+
+    /// <summary>Five large soft blobs drifting on slow orbits round the cover; the bass swells them.</summary>
+    void Liquid(DrawingContext dc, double w, double h)
+    {
+        var (c, r0) = Center(w, h);
+        for (var k = 0; k < _liquid.Length; k++)
+        {
+            var ang = _phase * (0.18 + 0.05 * k) * (k % 2 == 0 ? 1 : -1) + k * 2 * Math.PI / _liquid.Length;
+            var p = new Point(c.X + Math.Cos(ang) * r0 * (0.6 + 0.15 * k), c.Y + Math.Sin(ang * 1.3 + k) * r0 * (0.5 + 0.1 * k));
+            var r = r0 * (1.4 + 0.15 * k) * (1 + 0.35 * _bass);
+            dc.DrawEllipse(_liquid[k], null, p, r, r);
+        }
+    }
+
+    /// <summary>Five concentric thin contours, rippling with noise; fainter outward.</summary>
+    void RingsStyle(DrawingContext dc, double w, double h)
+    {
+        var (c, r0) = Center(w, h);
+        var amp = 0.03 + 0.09 * _bass;
+        for (var k = 0; k < _ringPens.Length; k++)
+        {
+            int kk = k;
+            dc.DrawGeometry(null, _ringPens[k], Rim(c, r0 * (1.05 + 0.28 * k) * (1 + 0.04 * _bass),
+                (th, band) => 1 + amp * Noise(Math.Cos(th) * 2.5 + kk * 1.7, Math.Sin(th) * 2.5, _phase * (0.5 + 0.1 * kk)), 72));
+        }
+    }
+
+    /// <summary>A circular spectrum of dots (72 spokes, 1 to 7 dots each) round the cover, over a glow that pulses with the bass.</summary>
+    void Crown(DrawingContext dc, double w, double h)
+    {
+        var (c, r0) = Center(w, h);
+        var s = Math.Clamp(r0 / 170, 0.6, 2);
+        var glow = r0 * (1.5 + 0.5 * _bass);
+        dc.DrawEllipse(_glow, null, c, glow, glow);
+        double dr = 2.4 * s, step = 7 * s, rot = _phase * 0.1;
+        var geo = new StreamGeometry();
+        using (var g = geo.Open())
+            for (var k = 0; k < 72; k++)
+            {
+                var f = k / 72.0;
+                var n = Math.Clamp(1 + (int)(_levels[(int)((f < 0.5 ? f * 2 : (1 - f) * 2) * (Bands - 1))] * 9), 1, 7);
+                var ang = -Math.PI / 2 + 2 * Math.PI * f + rot;
+                double cos = Math.Cos(ang), sin = Math.Sin(ang);
+                for (var j = 0; j < n; j++)
+                {
+                    var d = r0 * 1.12 + j * step;
+                    double x = c.X + cos * d, y = c.Y + sin * d;
+                    g.BeginFigure(new Point(x - dr, y), true, true);
+                    g.ArcTo(new Point(x + dr, y), new Size(dr, dr), 0, false, SweepDirection.Clockwise, false, false);
+                    g.ArcTo(new Point(x - dr, y), new Size(dr, dr), 0, false, SweepDirection.Clockwise, false, false);
+                }
+            }
+        geo.Freeze();
+        dc.DrawGeometry(_bar, null, geo);
+    }
+
+    /// <summary>Four sine lines across the stage, centred on the cover; the ends die away, the bass and mids set the swing.</summary>
+    void Voice(DrawingContext dc, double w, double h)
+    {
+        var cy = Center(w, h).C.Y;
+        double[] freq = [2, 3, 4.5, 6], gain = [1, 0.75, 0.55, 0.4];
+        var amp = h * 0.16 * (0.12 + Math.Min(1.2, _bass + _mid));
+        const int steps = 64;
+        for (var k = 0; k < _voicePens.Length; k++)
+        {
+            _rim.Clear();
+            for (var i = 0; i <= steps; i++)
+            {
+                var u = i * 2.0 / steps - 1;
+                var env = 1 - u * u;
+                env *= env;
+                _rim.Add(new Point(w * i / steps, cy + amp * gain[k] * env * Math.Sin(freq[k] * Math.PI * u + _phase * (1.2 + 0.5 * k) * (k % 2 == 0 ? 1 : -1) + k)));
+            }
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(_rim[0], false, false);
+                g.PolyLineTo(_rim, true, true);
+            }
+            geo.Freeze();
+            dc.DrawGeometry(null, _voicePens[k], geo);
+        }
+    }
+
+    /// <summary>Orbits: each ring of particles turns at the speed of its part of the spectrum.</summary>
+    void MoveOrbits(double dt)
+    {
+        for (var o = 0; o < _orbit.Length; o++)
+            _orbit[o] += dt * (0.25 + 1.6 * _smooth[o * 8 + 4]) * (0.8 + 0.1 * o) * (o % 2 == 0 ? 1 : -1);
+    }
+
+    /// <summary>90 particles on 6 tilted ellipses round the cover; size follows the bands, the bass pushes the orbits out.</summary>
+    void Orbits(DrawingContext dc, double w, double h)
+    {
+        var (c, r0) = Center(w, h);
+        var s = Math.Clamp(r0 / 170, 0.6, 2);
+        for (var j = 0; j < 90; j++)
+        {
+            int o = j % 6;
+            var a = _orbit[o] + (j / 6) * 2 * Math.PI / 15 + o * 0.7;
+            var rx = r0 * (1.25 + 0.2 * o) + _bass * 14 * s;
+            double x = rx * Math.Cos(a), y = rx * 0.85 * Math.Sin(a), tilt = o * 0.5, ct = Math.Cos(tilt), st = Math.Sin(tilt);
+            var r = (1.4 + _levels[j * Bands / 90] * 3.2) * s;
+            dc.DrawEllipse(o % 2 == 0 ? _dot : _fillB, null, new Point(c.X + x * ct - y * st, c.Y + x * st + y * ct), r, r);
+        }
     }
 
 #if DEBUG

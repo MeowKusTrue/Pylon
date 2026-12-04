@@ -208,6 +208,11 @@ public static class LyricsTools
     static Button Btn(string glyph, string tip) =>
         new() { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
 
+    public static void AddRows(Panel host)
+    {
+        foreach (var k in Keys) if (Settings.Find(k) is { } o) host.Children.Add(OptView.Row(o, 0, stacked: true));
+    }
+
     public static Button StyleButton()
     {
         var b = Btn("sliders-horizontal", "Style right here");
@@ -220,7 +225,7 @@ public static class LyricsTools
         {
             if (popup.IsOpen) return;
             list.Children.Clear();
-            foreach (var k in Keys) if (Settings.Find(k) is { } o) list.Children.Add(OptView.Row(o, 0, stacked: true));
+            AddRows(list);
             popup.IsOpen = true;
             Motion.Pop(card, dy: -10, scale: 0.95, origin: new Point(0.5, 0));
         };
