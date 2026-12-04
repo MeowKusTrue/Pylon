@@ -110,6 +110,11 @@ public class LyricsView : Grid
     /// <summary>Forces the text colour (the host sits on a light or see-through background); null = the theme's.</summary>
     public Color? Fg;
 
+    Brush? _plate;
+    public Brush? Plate { get => _plate; set { if (_plate == value) return; _plate = value; Restyle(); } }
+
+    public double LineHeight => (_ls > 0 ? _ls : FontFor(ActualWidth > 0 ? ActualWidth : 600)) * (1.1818 + 0.24) + (_plate != null ? 10 : 0);
+
     Color? _accent;
     public Color? Accent { get => _accent; set { if (_accent == value) return; _accent = value; Restyle(); } }
 
@@ -446,7 +451,8 @@ public class LyricsView : Grid
         var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
         var root = new Border
         {
-            Child = content, Padding = new Thickness(12, _ls * 0.12, 12, _ls * 0.12), Background = Brushes.Transparent,
+            Child = content, Padding = _plate != null ? new Thickness(_ls * 0.3, _ls * 0.12 + 3, _ls * 0.3, _ls * 0.12 + 3) : new Thickness(12, _ls * 0.12, 12, _ls * 0.12), Background = _plate ?? Brushes.Transparent,
+            CornerRadius = new CornerRadius(_plate != null ? 10 : 0), Margin = new Thickness(0, _plate != null ? 2 : 0, 0, _plate != null ? 2 : 0),
             HorizontalAlignment = _center ? HorizontalAlignment.Center : opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left,
         };
         var lv = new LineView { Root = root, Blur = blur };
@@ -504,8 +510,8 @@ public class LyricsView : Grid
                 p.B = line.End;
                 p.Vert = true;
                 var gb = (LinearGradientBrush)((TextBlock)p.El).Foreground;
-                gb.StartPoint = new Point(0, 1);
-                gb.EndPoint = new Point(0, 0);
+                gb.StartPoint = new Point(0, 0);
+                gb.EndPoint = new Point(0, 1);
             }
             panel.Children.Add(p.El);
             lv.Parts.Add(p);
@@ -820,7 +826,7 @@ public class LyricsView : Grid
         {
             if (!w.Vert) { Fill(w, st == 0 ? -_edge : 1); return; }
             var pg = Springs(w, 1, 0, st == 1 ? 1 : 0, null, visible ? dt : 10, SpicyK).g;
-            Fill(w, -0.2 + 1.2 * p);
+            Fill(w, -VertEdge + (1 + VertEdge) * p, VertEdge);
             Glow(w, 6 + 6 * pg, active ? Math.Min(pg * 0.6, 1) : 0);
             return;
         }
@@ -1010,13 +1016,15 @@ public class LyricsView : Grid
     }
 
     /// <summary>Sung color left of <paramref name="gp"/>, the dim one from the edge width further on (gp −edge … 1 across the word).</summary>
-    void Fill(Part p, double gp)
+    void Fill(Part p, double gp, double? edge = null)
     {
         if (p.E0 == null || !Changed(ref p.Gp, gp, 0.0005)) return;
         p.E0.Offset = gp;
-        p.EM!.Offset = gp + _mid;
-        p.E1!.Offset = gp + _edge;
+        p.EM!.Offset = gp + (edge == null ? _mid : 0);
+        p.E1!.Offset = gp + (edge ?? _edge);
     }
+
+    const double VertEdge = 0.36;
 
     void Glow(Part p, double radius, double opacity)
     {

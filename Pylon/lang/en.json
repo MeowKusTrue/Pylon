@@ -1469,6 +1469,8 @@
   "Acrylic": "Acrylic",
   "Transparent": "Transparent",
   "Tint": "Tint",
+  "Blur": "Blur",
+  "One line less while playing": "One line less while playing",
   "Light text": "Light text",
   "Gradient": "Gradient",
   "Blobs": "Blobs",
@@ -1496,5 +1498,7 @@
   "Accent": "Accent",
   "Visualization…": "Visualization…",
   "Animation behind the cover while music plays, in the cover's colors.": "Animation behind the cover while music plays, in the cover's colors.",
-  "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.": "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."
+  "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.": "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.",
+  "Control app volume via Windows mixer": "Control app volume via Windows mixer",
+  "Windows remembers app volume; Pylon restores it on exit.": "Windows remembers app volume; Pylon restores it on exit."
 }

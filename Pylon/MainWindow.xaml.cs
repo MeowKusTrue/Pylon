@@ -245,6 +245,7 @@ public partial class MainWindow : Window
         {
             _tick.Stop();
             _seekPulse.Stop();
+            OtherAudio.Restore();
             Motion.AsleepChanged -= SyncSeekPulse;
             PowerPolicy.Changed -= PowerEffectsChanged;
             CancelLyricsWork();

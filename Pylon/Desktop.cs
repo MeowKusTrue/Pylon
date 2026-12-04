@@ -143,107 +143,30 @@ public static class TrackPopup
     }
 }
 
-/// <summary>Spotify's own volume slider, moved through UI Automation (its window is Chromium: the search is slow, so all off the UI thread, throttled, cached).</summary>
-public static class SpotifyVolume
-{
-    static readonly object Gate = new();
-    static System.Windows.Automation.AutomationElement? _slider;
-    static double _want = -1;
-    static bool _running;
-    static long _failedAt, _setAt;
-    static int _searching;
-
-    /// <summary>A value was just sent: the slider may still show the old one for a moment.</summary>
-    public static bool Recent => Environment.TickCount64 - _setAt < 1000;
-
-    static System.Windows.Automation.RangeValuePattern? Pattern()
-    {
-        try
-        {
-            if (_slider != null) return (System.Windows.Automation.RangeValuePattern)_slider.GetCurrentPattern(System.Windows.Automation.RangeValuePattern.Pattern);
-        }
-        catch (Exception) { _slider = null; }
-        if (_failedAt != 0 && Environment.TickCount64 - _failedAt < 10000) return null;
-        if (Interlocked.Exchange(ref _searching, 1) == 1) return null;
-        _failedAt = Environment.TickCount64;
-        try
-        {
-            var processes = System.Diagnostics.Process.GetProcessesByName("Spotify");
-            nint window = 0;
-            foreach (var p in processes) { if (window == 0 && p.MainWindowHandle != 0) window = p.MainWindowHandle; p.Dispose(); }
-            if (window != 0)
-            {
-                var root = System.Windows.Automation.AutomationElement.FromHandle(window);
-                var all = root.FindAll(System.Windows.Automation.TreeScope.Descendants, new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Slider));
-                foreach (System.Windows.Automation.AutomationElement e in all)
-                {
-                    if (!e.TryGetCurrentPattern(System.Windows.Automation.RangeValuePattern.Pattern, out _)) continue;
-                    var name = e.Current.Name;
-                    if (name.Contains("olume", StringComparison.OrdinalIgnoreCase) || name.Contains("ромкост", StringComparison.OrdinalIgnoreCase)) { _slider = e; break; }
-                }
-                if (_slider != null) { _failedAt = 0; return (System.Windows.Automation.RangeValuePattern)_slider.GetCurrentPattern(System.Windows.Automation.RangeValuePattern.Pattern); }
-            }
-        }
-        catch (Exception) { _slider = null; }
-        finally { Interlocked.Exchange(ref _searching, 0); }
-        return null;
-    }
-
-    /// <summary>The slider's position 0..1, or null when Spotify's slider can't be reached.</summary>
-    public static Task<double?> ReadAsync() => Task.Run<double?>(() =>
-    {
-        try
-        {
-            if (Pattern() is not { } p) return null;
-            var c = p.Current;
-            return c.Maximum > c.Minimum ? Math.Clamp((c.Value - c.Minimum) / (c.Maximum - c.Minimum), 0, 1) : null;
-        }
-        catch (Exception) { _slider = null; return null; }
-    });
-
-    static bool Apply(double v)
-    {
-        for (var pass = 0; pass < 2; pass++)
-        {
-            try
-            {
-                if (Pattern() is not { } p) return false;
-                var c = p.Current;
-                p.SetValue(c.Minimum + Math.Clamp(v, 0, 1) * (c.Maximum - c.Minimum));
-                return true;
-            }
-            catch (Exception) { _slider = null; }
-        }
-        return false;
-    }
-
-    /// <summary>Sets Spotify's slider (0..1), latest value wins; <paramref name="fallback"/> runs on the UI thread when that isn't possible.</summary>
-    public static void Set(double v, Action fallback)
-    {
-        _setAt = Environment.TickCount64;
-        lock (Gate) { _want = v; if (_running) return; _running = true; }
-        Task.Run(() =>
-        {
-            while (true)
-            {
-                double w;
-                lock (Gate) { w = _want; _want = -1; if (w < 0) { _running = false; return; } }
-                if (!Apply(w))
-                {
-                    lock (Gate) { _want = -1; _running = false; }
-                    Application.Current.Dispatcher.BeginInvoke(fallback);
-                    return;
-                }
-                Thread.Sleep(80);
-                _setAt = Environment.TickCount64;
-            }
-        });
-    }
-}
-
 /// <summary>Whether another app is making sound right now on the default output (its peak meter, not just an open stream).</summary>
 public static class OtherAudio
 {
+    public static bool Mixer => Settings.Bool("other.mixer");
+    static readonly Dictionary<uint, (float Volume, bool Muted)> Saved = [];
+
+    static OtherAudio() => Settings.Changed += k => { if (k is "other.mixer" or "*" && !Mixer) Restore(); };
+
+    /// <summary>Puts every app's volume and mute back to what they were before Pylon first changed them.</summary>
+    public static void Restore()
+    {
+        if (Saved.Count == 0) return;
+        var context = Guid.Empty;
+        Each((pid, session) =>
+        {
+            if (!Saved.TryGetValue(pid, out var was)) return false;
+            var v = (WasapiOutput.ISimpleAudioVolume)session;
+            v.SetMasterVolume(was.Volume, ref context);
+            v.SetMute(was.Muted, ref context);
+            return false;
+        });
+        Saved.Clear();
+    }
+
     public static bool Playing()
     {
         var playing = false;
@@ -274,6 +197,12 @@ public static class OtherAudio
         {
             if (!string.Equals(Name(pid), app, StringComparison.OrdinalIgnoreCase)) return false;
             var v = (WasapiOutput.ISimpleAudioVolume)session;
+            if (!Saved.ContainsKey(pid))
+            {
+                v.GetMasterVolume(out var was);
+                v.GetMute(out var wasMuted);
+                Saved[pid] = (was, wasMuted);
+            }
             if (volume is { } level) v.SetMasterVolume(level, ref context);
             if (mute is { } m) v.SetMute(m, ref context);
             return false;

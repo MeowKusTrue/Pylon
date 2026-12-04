@@ -27,7 +27,8 @@ public partial class MainWindow
     long _clockMs, _clockStamp;
     long _lyricsRequest;
     CancellationTokenSource? _lyricsCancel, _prefetchCancel;
-    string? _prefetchPath;
+    string? _prefetchPath, _prefetchInterimPath;
+    LyricsDoc? _prefetchInterim;
     Task<Lyrics.Result>? _prefetch;
 
     CancellationToken BeginLyricsRequest()
@@ -91,7 +92,7 @@ public partial class MainWindow
         if (_isAudio && _index >= 0 && !_metaPending && CurrentPath is { } path && _lyricsFor != path) LoadLyrics(path);
     }
 
-    async void LoadLyrics(string path)
+    async void LoadLyrics(string path, bool fresh = false)
     {
         var cancel = BeginLyricsRequest();
         var request = _lyricsRequest;
@@ -109,8 +110,9 @@ public partial class MainWindow
             LyricsPane.ShowMessage(L.T("Looking for lyrics…"));
             var tags = Library.Data.Meta.GetValueOrDefault(path)?.SpotifyId is { } spotifyId ? _tags + "\nspotify:track:" + spotifyId : _tags;
             Lyrics.Result? result = null;
-            if (_prefetchPath == path && _prefetch is { } early)
+            if (!fresh && _prefetchPath == path && _prefetch is { } early)
             {
+                if (_prefetchInterimPath == path && _prefetchInterim is { } soon) LyricsPane.Show(soon);
                 try { result = await early.WaitAsync(cancel); }
                 catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
                 if (ReferenceEquals(_prefetch, early)) { _prefetch = null; _prefetchPath = null; }
@@ -118,14 +120,15 @@ public partial class MainWindow
             cancel.ThrowIfCancellationRequested();
             if (request != _lyricsRequest || CurrentPath != path) return;
             if (result?.Document == null)
-                result = await Lyrics.FindDetailedAsync(path, track.Title, track.Artist, track.Album, duration, tags, cancel);
+                result = await Lyrics.FindDetailedAsync(path, track.Title, track.Artist, track.Album, duration, tags, cancel,
+                    doc => { if (request == _lyricsRequest && CurrentPath == path && !cancel.IsCancellationRequested) LyricsPane.Show(doc); }, fresh);
             if (request != _lyricsRequest || CurrentPath != path || cancel.IsCancellationRequested) return;
-            if (result.Document != null) LyricsPane.Show(result.Document);
+            if (result.Document != null) { if (!ReferenceEquals(LyricsPane.Doc, result.Document)) LyricsPane.Show(result.Document); }
             else
             {
                 LyricsPane.ShowMessage(L.T(result.ServiceFailed ? "Lyrics services could not be reached. Check your connection and try again."
                     : "No lyrics for this track.\nPut a .ttml or .lrc file with the same name next to it."));
-                LyricsPane.MessageActions(() => LoadLyrics(path), FindLyrics);
+                LyricsPane.MessageActions(() => LoadLyrics(path, fresh: true), FindLyrics);
             }
         }
         catch (OperationCanceledException) { }
@@ -144,8 +147,11 @@ public partial class MainWindow
         _prefetchCancel?.Dispose();
         _prefetchCancel = new();
         _prefetchPath = next;
+        _prefetchInterim = null;
+        _prefetchInterimPath = next;
         _prefetch = Lyrics.FindDetailedAsync(next, title, m.Artist, m.Album, seconds,
-            m.SpotifyId is { } id ? "\nspotify:track:" + id : "", _prefetchCancel.Token);
+            m.SpotifyId is { } id ? "\nspotify:track:" + id : "", _prefetchCancel.Token,
+            doc => { if (_prefetchInterimPath == next) _prefetchInterim = doc; });
     }
 
     /// <summary>Seconds this track's lyrics are moved ahead (Lyrics → Timing); negative = later.</summary>

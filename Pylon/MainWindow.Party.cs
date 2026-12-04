@@ -141,6 +141,8 @@ public partial class MainWindow
     /// <summary>A guest watching the host's stream (no file of its own): it can't seek or pause the stream itself.</summary>
     bool PartyStreaming => _party != null && CurrentPath is { } cp && cp.StartsWith(_party, StringComparison.OrdinalIgnoreCase);
 
+    internal long LengthMs => _mp.Length;
+
     /// <summary>
     /// Every seek the user makes (seek bar, keys, lyrics, chapters, bookmarks, Windows' media panel). In a party as a
     /// guest it goes to the host, which moves everyone; this copy jumps at once too when it plays its own file.

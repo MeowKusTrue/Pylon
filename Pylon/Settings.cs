@@ -489,7 +489,8 @@ public static class Settings
         [
             Sec("Other players",
                 T("remote.auto", "Show other players when Pylon is idle", true, "While Pylon plays nothing: the song another app plays (Spotify, Yandex Music, a browser), its cover and lyrics, with its controls."),
-                Act("Remote for other players", "Open", w => OpenRemote?.Invoke(w), "Also in ⋯ → Control Another Player.")),
+                Act("Remote for other players", "Open", w => OpenRemote?.Invoke(w), "Also in ⋯ → Control Another Player."),
+                T("other.mixer", "Control app volume via Windows mixer", false, "Windows remembers app volume; Pylon restores it on exit.")),
             Sec("Spotify",
                 Account("Spotify account", "For whole playlists with their covers, and the queue in the remote. Sign in on Spotify's website; Pylon never sees your password.",
                     () => SpotifyApi.SignedIn, async w =>

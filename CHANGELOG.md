@@ -3,6 +3,22 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.5
+
+<!-- ru -->
+- Тексты находятся чаще и быстрее: Spicy и LRCLIB ищутся одновременно, текст LRCLIB появляется сразу, Spicy ищется до трёх раз и заменяет его. Сбой сети больше не запоминается как «текста нет».
+- Строка без пословной синхронизации заливается сверху вниз с мягким краем.
+- Окно «Только текст»: можно выключить текст (мини-плеер с громкостью), режим «на строку меньше во время игры», ползунок размытия акрила, плашки под строками в прозрачном режиме, перемотка по полосе прогресса.
+- Исправлено: визуализация в окне, открытом из трея; пропадающие кнопки окна; обложка, которая иногда не менялась; кнопки, закрывавшие прогресс в маленьком окне.
+- Громкость Spotify — через вход в Spotify (нужен Premium), окно Spotify больше не выскакивает. Громкость через микшер Windows — отдельная настройка, по умолчанию выключена; изменённые громкости возвращаются при выходе.
+
+<!-- en -->
+- Lyrics are found more often and faster: Spicy and LRCLIB are searched at once, LRCLIB text shows right away, Spicy is tried up to three times and replaces it. A network failure is no longer remembered as "no lyrics".
+- Lines without word timing fill from top to bottom with a soft edge.
+- Lyrics-only window: lyrics can be turned off (a mini player with volume), "one line less while playing", an acrylic blur slider, plates under lines in transparent mode, seeking on the progress bar.
+- Fixed: the visualizer in a window opened from the tray; window buttons disappearing; the cover sometimes not changing; controls covering the progress bar in a small window.
+- Spotify volume goes through signing in to Spotify (Premium required), so Spotify no longer jumps to the front. Volume via the Windows mixer is now a separate setting, off by default; changed volumes are restored on exit.
+
 ## 2.3.4
 
 <!-- ru -->

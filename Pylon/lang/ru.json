@@ -1469,6 +1469,8 @@
   "Acrylic": "Акрил",
   "Transparent": "Прозрачный",
   "Tint": "Затемнение",
+  "Blur": "Размытие",
+  "One line less while playing": "Одной строкой меньше при воспроизведении",
   "Light text": "Светлый текст",
   "Gradient": "Градиент",
   "Blobs": "Пятна",
@@ -1496,5 +1498,7 @@
   "Accent": "Акцент",
   "Visualization…": "Визуализация…",
   "Animation behind the cover while music plays, in the cover's colors.": "Анимация за обложкой, пока играет музыка, в цветах обложки.",
-  "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.": "Полосы под обложкой, пока играет музыка. Пульс: мягкие волны, которые дышат с музыкой."
+  "Bars under the cover while music plays. Pulse: soft waves that breathe with the music.": "Полосы под обложкой, пока играет музыка. Пульс: мягкие волны, которые дышат с музыкой.",
+  "Control app volume via Windows mixer": "Громкость приложений через микшер Windows",
+  "Windows remembers app volume; Pylon restores it on exit.": "Windows запоминает громкость приложений; Pylon вернёт её при выходе."
 }

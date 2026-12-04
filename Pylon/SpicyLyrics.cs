@@ -35,21 +35,46 @@ public static class SpicyLyrics
         var linked = SpotifyLink.Match(tags) is { Success: true } m ? m.Groups[1].Value : LinkInFile(path);
         var tried = new HashSet<string>(StringComparer.Ordinal);
         Exception? lookupError = null;
-        async Task<string?> TryIds(IEnumerable<string> ids)
+        static async Task<string?> FetchId(string id, SemaphoreSlim gate, CancellationToken token)
         {
-            foreach (var id in ids.Where(id => Regex.IsMatch(id, "^[A-Za-z0-9]{22}$")))
+            await gate.WaitAsync(token);
+            try
             {
-                if (!tried.Add(id)) continue;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
                 using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.spicylyrics.org/v1/lyrics/{id}");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
-                using var res = await Http.SendAsync(req, cancel);
-                if (res.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
+                using var res = await Http.SendAsync(req, timeout.Token);
+                if (res.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
                 res.EnsureSuccessStatusCode(); // auth, throttling and outages must not become cached misses
-                var json = await res.Content.ReadAsStringAsync(cancel);
+                var json = await res.Content.ReadAsStringAsync(timeout.Token);
                 if (Parse(json) != null) return json;
-                lookupError = new JsonException("Spicy returned no usable lyrics body");
+                throw new JsonException("Spicy returned no usable lyrics body");
             }
-            return null;
+            finally { gate.Release(); }
+        }
+        async Task<string?> TryIds(IEnumerable<string> ids)
+        {
+            var list = ids.Where(id => Regex.IsMatch(id, "^[A-Za-z0-9]{22}$") && tried.Add(id)).ToArray();
+            if (list.Length == 0) return null;
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            using var gate = new SemaphoreSlim(3);
+            var tasks = list.Select(id => FetchId(id, gate, stop.Token)).ToArray();
+            try
+            {
+                foreach (var task in tasks)
+                {
+                    try { if (await task is { } json) return json; }
+                    catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
+                    { cancel.ThrowIfCancellationRequested(); lookupError = e; }
+                }
+                return null;
+            }
+            finally
+            {
+                stop.Cancel();
+                try { await Task.WhenAll(tasks); } catch { }
+            }
         }
         if (linked != null && await TryIds([linked]) is { } tagged) return tagged;
         try { if (await TryIds(await SearchIdsAsync(title, artist, album, duration, cancel)) is { } searched) return searched; }
@@ -86,7 +111,7 @@ public static class SpicyLyrics
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.spicylyrics.org/v1/tracks/search?" + query);
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
             using var res = await Http.SendAsync(req, cancel);
-            if ((int)res.StatusCode >= 500 || res.StatusCode == System.Net.HttpStatusCode.TooManyRequests) res.EnsureSuccessStatusCode();
+            if ((int)res.StatusCode is 401 or 403 or 429 or >= 500) res.EnsureSuccessStatusCode();
             if (!res.IsSuccessStatusCode) continue;
             using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cancel));
             if (!doc.RootElement.TryGetProperty("Body", out var body) || body.ValueKind != JsonValueKind.Object
@@ -122,6 +147,25 @@ public static class SpicyLyrics
             if (ids.Length > 0) return ids;
         }
         return [];
+    }
+
+    static readonly string[] CyrLatin = ["а", "a", "б", "b", "в", "v", "г", "g", "д", "d", "е", "e", "ё", "e", "ж", "zh", "з", "z", "и", "i", "й", "y", "к", "k", "л", "l", "м", "m", "н", "n", "о", "o", "п", "p", "р", "r", "с", "s", "т", "t", "у", "u", "ф", "f", "х", "kh", "ц", "ts", "ч", "ch", "ш", "sh", "щ", "shch", "ъ", "", "ы", "y", "ь", "", "э", "e", "ю", "yu", "я", "ya"];
+    static readonly string[] LatinCyr = ["shch", "щ", "sch", "щ", "zh", "ж", "kh", "х", "ts", "ц", "ch", "ч", "sh", "ш", "yu", "ю", "ya", "я", "yo", "ё", "a", "а", "b", "б", "c", "к", "d", "д", "e", "е", "f", "ф", "g", "г", "h", "х", "i", "и", "j", "дж", "k", "к", "l", "л", "m", "м", "n", "н", "o", "о", "p", "п", "q", "к", "r", "р", "s", "с", "t", "т", "u", "у", "v", "в", "w", "в", "x", "кс", "y", "й", "z", "з"];
+
+    internal static string Transliterate(string text)
+    {
+        var table = text.Any(c => c is >= 'а' and <= 'я' or >= 'А' and <= 'Я' or 'ё' or 'Ё') ? CyrLatin : LatinCyr;
+        var lower = text.ToLowerInvariant();
+        var sb = new StringBuilder();
+        for (var i = 0; i < lower.Length;)
+        {
+            var hit = -1;
+            for (var k = 0; k < table.Length; k += 2)
+                if (string.CompareOrdinal(lower, i, table[k], 0, table[k].Length) == 0 && (hit < 0 || table[k].Length > table[hit].Length)) hit = k;
+            if (hit < 0) sb.Append(lower[i++]);
+            else { sb.Append(table[hit + 1]); i += table[hit].Length; }
+        }
+        return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(sb.ToString());
     }
 
     static IEnumerable<(string Title, string Artist)> Queries(string title, string artist)

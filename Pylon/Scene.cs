@@ -74,7 +74,7 @@ public class SceneView : FrameworkElement
 
     void Sync()
     {
-        var shown = IsVisible && !Motion.Asleep && Shown;
+        var shown = IsVisible && !Motion.SleepsFor(this) && Shown;
         var tap = _active && shown;
         if (tap != _tapped)
         {

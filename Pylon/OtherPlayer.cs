@@ -94,6 +94,7 @@ public static class SpotifyApi
     public static void SignOut()
     {
         _access = null;
+        _volDenied = false;
         try { File.Delete(TokenFile); } catch (IOException) { }
     }
 
@@ -193,6 +194,57 @@ public static class SpotifyApi
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
     }
 
+    static long _volAt;
+    static bool _volDenied;
+    static long _volDeniedUntil;
+    static string? _volDevice, _volDeniedDevice;
+    static CancellationTokenSource? _volCts;
+
+    /// <summary>The volume was just set here: the next reads may still show the old one.</summary>
+    public static bool VolumeRecent => Environment.TickCount64 - _volAt < 1500;
+
+    /// <summary>The active device's volume, 0..1; null when not signed in, offline, no device, the device can't change it, or the account isn't Premium.</summary>
+    public static async Task<double?> VolumeAsync()
+    {
+        if (_volDenied || !SignedIn) return null;
+        using var doc = await GetAsync("me/player");
+        JsonElement d = default;
+        var has = doc?.RootElement.TryGetProperty("device", out d) == true && d.ValueKind == JsonValueKind.Object;
+        _volDevice = has ? Str(d, "id") : null;
+        if (has && Environment.TickCount64 < _volDeniedUntil)
+        {
+            if (_volDevice == _volDeniedDevice) return null;
+            _volDeniedUntil = 0;
+        }
+        return has
+            && d.TryGetProperty("supports_volume", out var s) && s.ValueKind == JsonValueKind.True
+            && d.TryGetProperty("volume_percent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() / 100 : null;
+    }
+
+    public static async void SetVolume(double v)
+    {
+        _volAt = Environment.TickCount64;
+        _volCts?.Cancel();
+        var cts = _volCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(150, cts.Token);
+            if (await AccessAsync() is not { } token) return;
+            using var req = new HttpRequestMessage(HttpMethod.Put, "https://api.spotify.com/v1/me/player/volume?volume_percent=" + (int)Math.Round(Math.Clamp(v, 0, 1) * 100));
+            req.Headers.Authorization = new("Bearer", token);
+            using var res = await Http.SendAsync(req, cts.Token);
+            if (res.StatusCode == HttpStatusCode.Unauthorized) _access = null;
+            else if (res.StatusCode == HttpStatusCode.Forbidden)
+            {
+                using var body = JsonDocument.Parse(await res.Content.ReadAsStringAsync(cts.Token));
+                if (body.RootElement.TryGetProperty("error", out var er) && er.ValueKind == JsonValueKind.Object && Str(er, "reason") == "PREMIUM_REQUIRED") _volDenied = true;
+                else (_volDeniedUntil, _volDeniedDevice) = (Environment.TickCount64 + 600000, _volDevice);
+            }
+            _volAt = Environment.TickCount64;
+        }
+        catch (Exception e) when (e is OperationCanceledException or HttpRequestException or JsonException) { }
+    }
+
     static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     static string Query(params (string K, string V)[] q) => string.Join("&", q.Select(p => p.K + "=" + Uri.EscapeDataString(p.V)));
@@ -284,6 +336,9 @@ public sealed class RemoteView : Grid
     string? _solo;
     bool _syncing, _autoMixer;
     string? _for;
+    CancellationTokenSource? _lyricsCts;
+
+    void CancelLyrics() { _lyricsCts?.Cancel(); _lyricsCts?.Dispose(); _lyricsCts = null; }
     double _position, _length0, _rate = 1;
     DateTime _at;
     DateTimeOffset _updated;
@@ -299,7 +354,7 @@ public sealed class RemoteView : Grid
     readonly SceneView _scene = new() { Opacity = SceneView.Brightness };
     readonly Grid _layout;
     string? _proc;
-    bool _spotify, _spotifyReset;
+    bool _spotify, _webVol;
     double _muteWas;
     long _audioAt;
 
@@ -416,25 +471,23 @@ public sealed class RemoteView : Grid
         _volMute.Style = (Style)Application.Current.FindResource("IconButton");
         _volMute.Click += (_, _) =>
         {
-            if (_proc == null) return;
             var muted = _volMute.IsChecked == true;
-            var app = _proc;
-            if (_spotify)
+            if (_webVol)
             {
                 if (muted) _muteWas = _vol.Value;
                 var to = muted ? 0 : _muteWas > 0.01 ? _muteWas : 0.5;
                 _vol.Value = to;
-                SpotifyVolume.Set(to, () => OtherAudio.Set(app, null, muted));
+                SpotifyApi.SetVolume(to);
             }
-            else OtherAudio.Set(app, null, muted);
+            else if (_proc is { } app) OtherAudio.Set(app, null, muted);
+            else return;
             _vol.Muted = muted;
             _volMute.Tag = muted ? "speaker-x" : "speaker-high";
         };
         _vol.Changed += v =>
         {
-            if (_proc is not { } app) return;
-            if (_spotify) SpotifyVolume.Set(v, () => OtherAudio.Set(app, (float)v, null));
-            else OtherAudio.Set(app, (float)v, null);
+            if (_webVol) SpotifyApi.SetVolume(v);
+            else if (_proc is { } app) OtherAudio.Set(app, (float)v, null);
         };
         _volRow.Children.Add(_volMute);
         _volRow.Children.Add(_vol);
@@ -457,8 +510,7 @@ public sealed class RemoteView : Grid
         _mixerScroll.IsVisibleChanged += (_, _) => { SyncMixPoll(); if (_mixerScroll.IsVisible) RefreshMixer(); };
         _scene.Cover = () => _art.IsVisible && _art.ActualWidth > 0 ? _art.TransformToVisual(_scene).TransformBounds(new Rect(_art.RenderSize)) : null;
         Loaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Motion.AsleepChanged += SyncMixPoll; Settings.Changed -= OnSetting; Settings.Changed += OnSetting; };
-        Unloaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Settings.Changed -= OnSetting; Unsolo(); StopViz(); };
-        Application.Current.Exit += (_, _) => Unsolo();
+        Unloaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Settings.Changed -= OnSetting; CancelLyrics(); Unsolo(); StopViz(); };
         LoadPresets();
         _lyrics.Clock = () => Now + (LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0);
         _lyrics.Seek += s => { s -= LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0; _position = s; _at = DateTime.UtcNow; _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks); };
@@ -483,7 +535,7 @@ public sealed class RemoteView : Grid
         _empty.SetResourceReference(TextBlock.ForegroundProperty, "FgA2");
         var close = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "x", Padding = new Thickness(3, 2, 3, 2),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 14, 16, 0), ToolTip = L.T("Close") };
-        close.Click += (_, _) => { Unsolo(); Closed?.Invoke(); };
+        close.Click += (_, _) => { CancelLyrics(); Unsolo(); Closed?.Invoke(); };
         Children.Add(close);
         MouseRightButtonUp += (_, e) =>
         {
@@ -495,6 +547,7 @@ public sealed class RemoteView : Grid
         };
         Show(_lyrics);
         ShowEmpty();
+        SyncMixerTab();
 
         _poll = new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, async (_, _) => await Refresh(), Dispatcher) { IsEnabled = false };
         _mixPoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => RefreshMixer(), Dispatcher) { IsEnabled = false };
@@ -605,12 +658,24 @@ public sealed class RemoteView : Grid
         _volMute.Tag = muted ? "speaker-x" : "speaker-high";
     }
 
-    async Task ShowSpotifyVolume((float Volume, bool Muted) a)
+    async Task ShowSpotifyVolume((float Volume, bool Muted)? a)
     {
-        if (SpotifyVolume.Recent) return;
-        var v = await SpotifyVolume.ReadAsync();
-        if (v != null && !_spotifyReset && _proc is { } app) { _spotifyReset = true; OtherAudio.Set(app, 1f, false); }
-        if (_spotify) ShowVolume(v ?? a.Volume, v is { } x ? x < 0.005 : a.Muted);
+        if (SpotifyApi.VolumeRecent) return;
+        var v = await SpotifyApi.VolumeAsync();
+        if (!_spotify) return;
+        _webVol = v != null;
+        var mixer = a != null && OtherAudio.Mixer;
+        _volRow.Visibility = _webVol || mixer ? Visibility.Visible : Visibility.Collapsed;
+        if (v is { } x) ShowVolume(x, x < 0.005);
+        else if (mixer) ShowVolume(a!.Value.Volume, a.Value.Muted);
+    }
+
+    void SyncMixerTab()
+    {
+        _mixerTab.Visibility = OtherAudio.Mixer ? Visibility.Visible : Visibility.Collapsed;
+        if (OtherAudio.Mixer || !_mixerScroll.IsHitTestVisible) return;
+        _autoMixer = false;
+        Show(_lyrics);
     }
 
     void SyncAudio(bool on, Dictionary<string, (float Volume, bool Muted)>? audio = null)
@@ -626,12 +691,13 @@ public sealed class RemoteView : Grid
             if (aumid != null) { var guess = ProcessOf(aumid); app = audio.Keys.FirstOrDefault(a => Same(a, guess)); }
         }
         _proc = app;
-        _volRow.Visibility = app != null ? Visibility.Visible : Visibility.Collapsed;
-        if (app != null)
+        if (on && _session != null && _spotify) _ = ShowSpotifyVolume(app != null ? audio![app] : null);
+        else
         {
-            var a = audio![app];
-            if (_spotify) _ = ShowSpotifyVolume(a);
-            else ShowVolume(a.Volume, a.Muted);
+            _webVol = false;
+            var show = app != null && OtherAudio.Mixer;
+            _volRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show) ShowVolume(audio![app!].Volume, audio[app!].Muted);
         }
         var live = app != null && IsVisible;
         var bars = live && Spectrum.On;
@@ -656,7 +722,8 @@ public sealed class RemoteView : Grid
     {
         if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _scene.Restyle();
         if (key == "ui.sceneopacity") _scene.Opacity = SceneView.Brightness;
-        if (key is "ui.scene" or "ui.spectrum" or "ui.spectrumstyle" or "*" && _session != null && _for != null) { _audioAt = 0; SyncAudio(true); }
+        if (key is "other.mixer" or "*") { SyncMixerTab(); if (!OtherAudio.Mixer) Unsolo(); }
+        if (key is "other.mixer" or "ui.scene" or "ui.spectrum" or "ui.spectrumstyle" or "*" && _session != null && _for != null) { _audioAt = 0; SyncAudio(true); }
     }
 
     MixRow AddRow(string app)
@@ -894,7 +961,7 @@ public sealed class RemoteView : Grid
         _empty.Visibility = HasSession ? Visibility.Collapsed : Visibility.Visible;
         _layout.ColumnDefinitions[0].Width = HasSession ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ((FrameworkElement)_layout.Children[1]).Margin = new Thickness(HasSession ? 40 : 0, 0, 0, 0);
-        if (!HasSession && !_mixerScroll.IsHitTestVisible) { _autoMixer = true; Show(_mixerScroll); }
+        if (!HasSession && OtherAudio.Mixer && !_mixerScroll.IsHitTestVisible) { _autoMixer = true; Show(_mixerScroll); }
         else if (HasSession && _autoMixer) { _autoMixer = false; Show(_lyrics); }
     }
 
@@ -956,19 +1023,33 @@ public sealed class RemoteView : Grid
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
     }
 
+    void SetArt(ImageSource? art)
+    {
+        _cover.Source = art;
+        _backdrop.SetImage(art);
+        var bmp = art as BitmapSource;
+        _scene.SetCover(bmp);
+        _viz.Tint = bmp != null ? SceneView.Palette(bmp, (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange).Item1 : null;
+        _lyrics.SetCover(bmp);
+    }
+
+    async Task LateArt(GlobalSystemMediaTransportControlsSession session, string key)
+    {
+        if (await LyricsOnlyWindow.FreshThumbnail(session, () => _for != key, _cover.Source) is { } art && _for == key) SetArt(art);
+    }
+
     async Task LoadTrack(GlobalSystemMediaTransportControlsSession session, GlobalSystemMediaTransportControlsSessionMediaProperties props, string key)
     {
+        CancelLyrics();
+        var cts = _lyricsCts = new CancellationTokenSource();
         try
         {
             _title.Text = props.Title;
             _artist.Text = props.Artist;
             var art = await LyricsOnlyWindow.Thumbnail(props);
             if (_for != key) return;
-            _cover.Source = art;
-            _backdrop.SetImage(art);
-            var bmp = art as BitmapSource;
-            _scene.SetCover(bmp);
-            _viz.Tint = bmp != null ? SceneView.Palette(bmp, (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange).Item1 : null;
+            SetArt(art);
+            _ = LateArt(session, key);
             if (_queueScroll.Visibility == Visibility.Visible || session.SourceAppUserModelId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) await LoadQueue();
             if (_for != key) return;
             _lyrics.ShowMessage(L.T("Looking for lyrics…"));
@@ -977,12 +1058,13 @@ public sealed class RemoteView : Grid
             var length = await LyricsOnlyWindow.Duration(session, () => _for != key);
             if (_for != key) return;
             if (_length0 <= 0) _length0 = length;
-            var doc = await Lyrics.FindAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags);
-            if (_for != key) return;
-            if (doc != null) _lyrics.Show(doc);
+            var doc = (await Lyrics.FindDetailedAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
+                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }))).Document;
+            if (_for != key || _lyricsCts != cts) return;
+            if (doc != null) { if (!ReferenceEquals(_lyrics.Doc, doc)) _lyrics.Show(doc); }
             else _lyrics.ShowMessage(L.T("No lyrics for this track."));
         }
-        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }
     }
 
     /// <summary>The Queue tab: Spotify's own list when signed in; else how to get it.</summary>
