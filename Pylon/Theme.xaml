@@ -55,6 +55,7 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="#55FFFFFF"/>
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -77,6 +78,7 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource Hover}"/>
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -104,13 +106,14 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Opacity" Value="0.88"/>
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- Menus: rgba(25,25,25,.95), r10, p4, shadow 0 8 15 #00000075; rows 48px, px14, r6 -->
+    <!-- Menus: rgba(25,25,25,.95), r10, p4, shadow 0 8 15 #00000075; rows 36px, px10, r6 -->
     <Style TargetType="ContextMenu">
         <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="FontFamily" Value="{StaticResource Inter}"/>
@@ -149,7 +152,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
-                        <Border x:Name="bd" Height="48" Padding="14,2" CornerRadius="6" Background="Transparent">
+                        <Border x:Name="bd" Height="36" Padding="10,0" CornerRadius="6" Background="Transparent">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -195,6 +198,18 @@
                             <Setter Property="Foreground" Value="{DynamicResource FgA4}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Non-highlightable menu row that hosts its own controls (tiles, footer) -->
+    <Style x:Key="MenuHost" TargetType="MenuItem">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <ContentPresenter ContentSource="Header"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -331,7 +346,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Border x:Name="knob" Grid.ColumnSpan="2" Width="24" Height="24" CornerRadius="4" Background="{DynamicResource FgA3}" HorizontalAlignment="Left"/> <!-- slid by Motion.HookSwitches -->
-                            <TextBlock x:Name="lbl" Grid.Column="1" Text="OFF" FontSize="10" Foreground="{DynamicResource FgA3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="lbl" Grid.Column="1" Text="{local:T OFF}" FontSize="10" Foreground="{DynamicResource FgA3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -339,7 +354,7 @@
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentBright}"/>
                             <Setter TargetName="knob" Property="Background" Value="{DynamicResource Accent}"/>
                             <Setter TargetName="lbl" Property="Grid.Column" Value="0"/>
-                            <Setter TargetName="lbl" Property="Text" Value="ON"/>
+                            <Setter TargetName="lbl" Property="Text" Value="{local:T ON}"/>
                             <Setter TargetName="lbl" Property="Foreground" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.4"/></Trigger>
@@ -458,6 +473,7 @@
                             <Setter TargetName="b" Property="Background" Value="{DynamicResource FgA0}"/>
                             <Setter Property="Foreground" Value="{DynamicResource BgB1}"/>
                         </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

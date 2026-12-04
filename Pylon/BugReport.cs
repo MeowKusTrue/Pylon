@@ -11,7 +11,7 @@ using Microsoft.Win32;
 namespace Pylon;
 
 /// <summary>
-/// "Report a Problem…": a zip on the desktop with what helps to find a bug (versions, GPU, what's playing — codecs, not
+/// "Report a problem…": a zip on the desktop with what helps to find a bug (versions, GPU, what's playing — codecs, not
 /// the file's name —, settings without keys, tokens or accounts, the error log) and a GitHub issue form filled with the
 /// basics; the zip is shown in Explorer so it can be dropped onto the form. Nothing is sent by Pylon itself.
 /// </summary>
@@ -42,7 +42,7 @@ public static class BugReport
             Process.Start("explorer.exe", $"/select,\"{zip}\"");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { MessageBox.Show(owner, e.Message, L.T("Report a Problem"), MessageBoxButton.OK, MessageBoxImage.Error); return; }
+        { MessageBox.Show(owner, e.Message, L.T("Report a problem"), MessageBoxButton.OK, MessageBoxImage.Error); return; }
         var summary = string.Join("\n", text.Split('\n').TakeWhile(l => l.Length > 0)); // the first block: versions and system
         var body = $"**What happened?**\n\n\n**What did you expect?**\n\n\n**Steps to reproduce**\n1. \n\n---\n{summary}\n\n" +
                    $"_Attach {Path.GetFileName(zip)} here._";
@@ -103,7 +103,7 @@ public partial class DialogWindow
         var preview = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Height = 360,
             Background = R("BgB2"), Foreground = R("FgA1"), Padding = new Thickness(12), BorderThickness = new Thickness(0) };
-        var dlg = new DialogWindow(owner, "Report a Problem", Stack(
+        var dlg = new DialogWindow(owner, "Report a problem", Stack(
             Section("Report preview", "Review the report before saving. Nothing is sent automatically."), preview)) { Width = 740 };
         dlg.SaveBtn.Content = L.T("Save report…");
         return dlg.Run(() => true);

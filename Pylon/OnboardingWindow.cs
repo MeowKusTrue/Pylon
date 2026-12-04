@@ -257,13 +257,13 @@ public class OnboardingWindow : Window
     {
         (string Name, string[] Keys)[] left =
         [
-            ("Play / Pause", ["Space"]), ("Seek Backward / Forward", ["←", "/", "→"]), ("Previous / Next Item", ["P", "/", "N"]),
-            ("Next Frame", ["."]), ("Cycle Subtitle Track", ["V"]), ("Cycle Audio Track", ["B"]),
+            ("Play / Pause", ["Space"]), ("Seek backward / forward", ["←", "/", "→"]), ("Previous / next item", ["P", "/", "N"]),
+            ("Next frame", ["."]), ("Cycle subtitle track", ["V"]), ("Cycle audio track", ["B"]),
         ];
         (string Name, string[] Keys)[] right =
         [
-            ("Toggle Fullscreen", ["F"]), ("Increase / Decrease Volume", ["↑", "/", "↓"]), ("Show / Hide Queue", ["Q"]),
-            ("Show / Hide File Browser", ["L"]), ("Take a Snapshot", ["SHIFT", "S"]), ("Record", ["SHIFT", "R"]),
+            ("Toggle fullscreen", ["F"]), ("Increase / decrease volume", ["↑", "/", "↓"]), ("Show / hide queue", ["Q"]),
+            ("Show / hide file browser", ["L"]), ("Take a snapshot", ["SHIFT", "S"]), ("Record", ["SHIFT", "R"]),
         ];
         StackPanel Column((string Name, string[] Keys)[] rows)
         {

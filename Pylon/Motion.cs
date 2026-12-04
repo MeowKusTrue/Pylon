@@ -43,6 +43,11 @@ public static class Motion
         AsleepChanged?.Invoke();
     }
 
+    /// <summary>Views in the lyrics window follow their own window (minimized = asleep), not the main one.</summary>
+    public static bool SleepsFor(DependencyObject o) => Window.GetWindow(o) is LyricsOnlyWindow w ? w.WindowState == WindowState.Minimized : Asleep;
+
+    internal static void Poke() => AsleepChanged?.Invoke();
+
     /// <summary>"Light mode": no blur, no moving backgrounds, lyrics at 30 updates a second (weak laptops, battery).</summary>
     public static bool Lite => Settings.Bool("ui.lite") || PowerPolicy.Economy;
 
@@ -67,6 +72,7 @@ public static class Motion
     static readonly Dictionary<(DependencyObject, DependencyProperty), Driver> Drivers = new();
     static readonly Stopwatch Clock = new();
     static bool _hooked;
+    static double _lastRt = double.NaN;
 
     /// <summary>Springs <paramref name="property"/> to <paramref name="to"/>. A running spring is retargeted and keeps its velocity.</summary>
     public static void Animate(DependencyObject target, DependencyProperty property, double to, Spring spring, double? from = null, Action? done = null)
@@ -100,6 +106,7 @@ public static class Motion
         if (!_hooked)
         {
             _hooked = true;
+            _lastRt = double.NaN;
             Clock.Restart();
             CompositionTarget.Rendering += Tick;
         }
@@ -124,7 +131,15 @@ public static class Motion
 
     static void Tick(object? sender, EventArgs e)
     {
-        var dt = Math.Min(Clock.Elapsed.TotalSeconds, 1 / 20.0); // after a stall, don't jump
+        double dt;
+        if (e is RenderingEventArgs r)
+        {
+            var rt = r.RenderingTime.TotalSeconds;
+            if (rt == _lastRt) return;
+            dt = double.IsNaN(_lastRt) ? 0.016 : Math.Clamp(rt - _lastRt, 0, 0.05); // after a stall, don't jump
+            _lastRt = rt;
+        }
+        else dt = Math.Min(Clock.Elapsed.TotalSeconds, 1 / 20.0);
         Clock.Restart();
         List<Driver>? finished = null;
         foreach (var d in Drivers.Values.ToArray()) // SetValue can start other springs

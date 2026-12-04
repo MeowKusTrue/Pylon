@@ -379,7 +379,7 @@ public static class Settings
     // Keys never move between versions: only where an option is shown changes.
     public static readonly List<Category> Categories =
     [
-        new("General", "sliders-horizontal", "Global Settings", "App",
+        new("General", "sliders-horizontal", "Global settings", "App",
         [
             Sec("", new Opt { Kind = OptKind.Custom, Label = "Default player", Build = DialogWindow.DefaultsCard }),
             Sec("Language",
@@ -389,7 +389,7 @@ public static class Settings
             Sec("Updates",
                 T("general.updates", "Check for updates automatically", true, "Checks GitHub releases at startup."),
                 Act("Check for updates", "Check now", w => CheckUpdates?.Invoke(w))),
-            Sec("Startup and Tray",
+            Sec("Startup and tray",
                 T("ui.compact", "Start in compact mode", false, "Open in the miniplayer."),
                 T("ui.tray", "Show a system tray icon", false, "Minimizing hides Pylon to the tray; click the icon to bring it back."),
                 T("ui.traymin", "Start minimized to the tray", false),
@@ -419,7 +419,7 @@ public static class Settings
                 {
                     if (MessageBox.Show(w, "Reset every setting to its default?", "Pylon", MessageBoxButton.OKCancel) == MessageBoxResult.OK) ResetAll();
                 })),
-            Sec("Developer Options",
+            Sec("Developer options",
                 T("dev.syslog", "Write to the system log", false).Off(NotInLibVlc),
                 T("dev.syslogdebug", "Include debug messages in the system log", false).Off(NotInLibVlc),
                 Txt("dev.syslogid", "System log identity", "pylon").Off(NotInLibVlc),
@@ -427,7 +427,7 @@ public static class Settings
                 with { Visible = () => Bool("general.dev") },
         ]),
 
-        new("Look", "paint-brush-duotone", "Look & Feel", "App",
+        new("Look", "paint-brush-duotone", "Look & feel", "App",
         [
             Sec("Theme",
                 C("general.theme", "Theme", "Dark", ThemeManager.Themes),
@@ -435,7 +435,7 @@ public static class Settings
                 Seg("ui.corners", "Corner rounding", "Moderate", "Off", "Slight", "Moderate", "Strong"),
                 T("ui.lite", "Light mode", false, "For weak laptops and battery life: no blur on lyrics, no moving background, calmer animation."),
                 T("ui.autoeconomy", "Use economical effects on battery", true, "Reduces decorative effects and defers waveform analysis without changing video quality.")),
-            Sec("When Music Plays",
+            Sec("When music plays",
                 T("ui.cover", "Show cover art in the window when playing audio", true),
                 Seg("ui.musicbg", "Behind the music", "Blurred cover", "Theme color", "Cover color", "Blurred cover"),
                 T("ui.livebg", "Live background", true, "The blurred picture behind music and video slowly drifts."),
@@ -444,7 +444,7 @@ public static class Settings
                 C("ui.scenefps", "Visualizer frame rate", "60", ["30", "60", "120"], "Updates a second for the full-screen visualizer. Lower is lighter; light mode keeps it at 30."),
                 C("ui.spectrumstyle", "Visualizer", "Bars", ["Off", "Bars", "Mirror", "Wave", "Pulse"], "Under the cover while music plays (the same choice as right-click → Visualizer). Pulse: soft waves that breathe with the music."),
                 T("ui.realwave", "Real waveform on the music seek bar", true, "Each track is scanned once in the background; the result is cached.")),
-            Sec("When Video Plays",
+            Sec("When video plays",
                 Seg("ui.videobg", "Around the video", "Blurred frame", "Black", "Theme color", "Blurred frame"),
                 T("ui.pausemin", "Pause video when window is minimized", false)),
             Sec("Window",
@@ -456,7 +456,7 @@ public static class Settings
                 C("ui.fsscreen", "Open fullscreen on", "Current screen", ["Current screen", "Primary screen"]),
                 T("ui.inside", "Play video inside main window", true).Off("Video always plays inside the player"),
                 S("ui.opacity", "Window opacity", 100, 10, 100, 5, "%").Off("Video windows can't be translucent")),
-            Sec("Playback Controls",
+            Sec("Playback controls",
                 C("ui.autohide", "Auto-hide the controls", "In fullscreen only", ["Never", "In fullscreen only", "Always"]),
                 S("ui.hideafter", "Hide after", 3, 0, 10, 0.5, " s"),
                 T("ui.fscontrols", "Show controls in fullscreen", true),
@@ -476,14 +476,14 @@ public static class Settings
                 Seg("lyrics.color", "Sung words", "Text color", "Text color", "From the cover")),
         ],
         [
-            Sec("Your Own Keys (optional)",
+            Sec("Your own keys (optional)",
                 new Opt { Kind = OptKind.Text, Key = "lyrics.spicykey", Label = "Spicy Lyrics API key", ButtonText = "sl_pk_… / sl_sk_…",
                           Info = "Not needed: Pylon has its own key. Only for your own limits (developers.spicylyrics.org). Stored only on this computer." }),
         ]),
 
         new("Online", "users-three-duotone", "Spotify, Friends & Services", "App",
         [
-            Sec("Other Players",
+            Sec("Other players",
                 T("remote.auto", "Show other players when Pylon is idle", true, "While Pylon plays nothing: the song another app plays (Spotify, Yandex Music, a browser), its cover and lyrics, with its controls."),
                 Act("Remote for other players", "Open", w => OpenRemote?.Invoke(w), "Also in ⋯ → Control Another Player.")),
             Sec("Spotify",
@@ -498,9 +498,9 @@ public static class Settings
                           Info = "Pylon has its own Spotify app. Only if you want yours: its Client ID from developer.spotify.com, with http://127.0.0.1:47851/callback as a redirect URI (another port below if that one is taken)." },
                 new Opt { Kind = OptKind.Text, Key = "lyrics.spotifysecret", Label = "Spotify client secret" },
                 N("spotify.port", "Spotify sign-in port", 47851, 1024, 65535)),
-            Sec("Watch Together",
-                Txt("party.name", "Your name in Watch Together", "", Environment.UserName),
-                new Opt { Kind = OptKind.Text, Key = "party.relay", Label = "Watch Together server", Default = "https://party-pylon.hubcore.org", ButtonText = "https://party.example.com",
+            Sec("Watch together",
+                Txt("party.name", "Your name in watch together", "", Environment.UserName),
+                new Opt { Kind = OptKind.Text, Key = "party.relay", Label = "Watch together server", Default = "https://party-pylon.hubcore.org", ButtonText = "https://party.example.com",
                           Info = "For Watch Together with friends anywhere. Pylon's own server by default; your own relay (relay/party-relay.py from Pylon's repository) works too. Empty: friends join over the same network or a shared VPN." }),
             Sec("Discord & Last.fm",
                 Discord.Possible ? T("privacy.discord", "Show what's playing in Discord", false, "Your Discord profile shows the track or video, like Spotify does. Only while Discord is running on this computer.")
@@ -516,13 +516,13 @@ public static class Settings
                         return false;
                     }, LastFm.Disconnect, () => Str("lastfm.user"))
                                 : Act("Last.fm account", "Connect", _ => { }).Off()),
-            Sec("Control from Another Device",
+            Sec("Control from another device",
                 T("controls.web", "Web remote control", false, "Control playback from a browser on your network (http://this-pc:port).", engine: true),
                 N("controls.webport", "Port", 8080, 1024, 65535, engine: true),
                 Pw("controls.webpass", "Password")),
         ], []),
 
-        new("Privacy", "shield", "Privacy Settings", "App",
+        new("Privacy", "shield", "Privacy settings", "App",
         [
             Sec("History",
                 T("privacy.history", "Save recently played items", true),
@@ -533,14 +533,14 @@ public static class Settings
                 T("library.netmeta", "Fetch titles and cover art from the internet", false, "Missing covers come from iTunes; songs without tags are recognized by their sound (AcoustID; downloads the 3 MB fpcalc tool once).", engine: true)),
         ], []),
 
-        new("Controls", "keyboard", "Mouse & Keyboard", "App",
+        new("Controls", "keyboard", "Mouse & keyboard", "App",
         [
-            Sec("Keyboard Shortcuts",
+            Sec("Keyboard shortcuts",
                 C("controls.defaults", "Layout", "VLC-style", ["VLC-style", "YouTube-style", "MPC-HC-style"],
                     "Shortcuts as in another player (YouTube: K, J and L; MPC-HC: Alt+Enter, PgUp and PgDn). Your own changes stay on top."),
-                Act("Edit Keyboard Shortcuts", "Edit", w => OpenHotkeys?.Invoke(w)),
+                Act("Edit keyboard shortcuts", "Edit", w => OpenHotkeys?.Invoke(w)),
                 Act("Reset all shortcuts", "Reset", _ => Hotkeys.ResetAll())),
-            Sec("Skip Amounts",
+            Sec("Skip amounts",
                 N("controls.skipbtn", "Skip buttons on the bar (−15 / +15)", 15, 1, 600, " s"),
                 N("controls.skip0", "Very short jump (Shift + ← / →)", 3, 1, 600, " s"),
                 N("controls.skip1", "Short jump (← / →)", 10, 1, 600, " s"),
@@ -554,7 +554,7 @@ public static class Settings
                 T("controls.reverse", "Reverse scroll direction", false)),
         ], []),
 
-        new("Playback", "play", "Playback Preferences", "Media",
+        new("Playback", "play", "Playback preferences", "Media",
         [
             Sec("Startup",
                 C("playback.resume", "Continue where you left off", "Ask", ["Never", "Ask", "Always"]),
@@ -583,7 +583,7 @@ public static class Settings
             Sec("Seeking",
                 T("playback.precise", "Seek precisely", true, "Slower, but lands on the exact frame.", engine: true),
                 T("playback.thumbs", "Show thumbnail while scrubbing", true)),
-            Sec("Files & Discs",
+            Sec("Files & discs",
                 new Opt { Kind = OptKind.Choice, Key = "playback.drive", Label = "Default optical drive", Default = "", DynamicOptions = Drives, Options = ["-"] },
                 C("playback.avi", "Repair damaged AVI files", "Ask", ["Ask", "Always", "Never"], engine: true),
                 T("playback.mkv", "Load matching .mkv files from the same folder", false).Off(NotInLibVlc)),
@@ -594,7 +594,7 @@ public static class Settings
                 C("playback.tssize", "Time-shift buffer size", "Medium", ["Small", "Medium", "Large"], engine: true)),
         ]),
 
-        new("Video", "monitor-play", "Video Defaults", "Media",
+        new("Video", "monitor-play", "Video defaults", "Media",
         [
             Sec("Output",
                 T("video.enable", "Enable video", true, engine: true),
@@ -637,7 +637,7 @@ public static class Settings
                 Txt("video.par", "Monitor pixel aspect ratio", "1:1", engine: true)),
         ]),
 
-        new("Audio", "waveform", "Audio Defaults", "Media",
+        new("Audio", "waveform", "Audio defaults", "Media",
         [
             Sec("Output",
                 T("audio.enable", "Enable audio", true, engine: true),
@@ -678,13 +678,13 @@ public static class Settings
                 C("audio.role", "Media role", "Video", ["Video", "Music", "Communication", "Game", "Notification", "Animation", "Production", "Accessibility", "Test"], engine: true)),
         ]),
 
-        new("Subtitles", "subtitles", "Subtitle Defaults", "Media",
+        new("Subtitles", "subtitles", "Subtitle defaults", "Media",
         [
-            Sec("Tracks & Languages",
+            Sec("Tracks & languages",
                 T("subs.enable", "Enable subtitles", true, engine: true),
                 C("subs.lang", "Preferred language", "System language", LanguageNames, engine: true),
                 C("subs.encoding", "Text encoding", "Automatic", ["Automatic", "UTF-8", "Windows-1251 (Cyrillic)", "KOI8-R (Cyrillic)", "Windows-1252 (Western)", "ISO-8859-2 (Central European)", "Shift_JIS (Japanese)", "GB18030 (Chinese)", "Big5 (Chinese)"], "Use this when subtitles show garbled letters.", engine: true)),
-            Sec("Loading Subtitles",
+            Sec("Loading subtitles",
                 T("subs.autoload", "Load subtitle files automatically", true, engine: true),
                 C("subs.matching", "File name matching", "Title with extra characters", ["Exact name", "Title with extra characters", "Any file in the folder"], engine: true)),
             Sec("Appearance",
@@ -716,7 +716,7 @@ public static class Settings
 
         new("Library", "folder", "Playlists, Folders & Files", "Media",
         [
-            Sec("Opening Files",
+            Sec("Opening files",
                 T("library.single", "Only allow one Pylon window", true),
                 T("library.singlefm", "Apply to files opened from the file manager", true),
                 T("library.enqueue", "Add to the playlist instead of replacing it", false),
@@ -726,14 +726,14 @@ public static class Settings
                     "The formats Pylon opens, with their icons; make Pylon the default player in Windows."),
                 Act("Previews in Explorer for every format", "Install", w => _ = ShellRegistration.InstallIcarosAsync(w),
                     "Frames for FLV, RMVB, VOB and other formats Windows can't show, through the free Icaros extension.")),
-            Sec("Metadata & Artwork",
+            Sec("Metadata & artwork",
                 C("library.artsource", "Fetch titles and artwork", "From the file only", ["From the file only", "From the internet too"], "Same as the internet option under Privacy."),
                 T("library.enabled", "Use the media library", true, "Show the library sidebar."),
                 Dir("library.offline", "Folder for offline playlists", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Pylon")),
                 T("library.websearch", "Search YouTube Music too", true, "The library search also lists songs from YouTube Music to play, queue or start a radio from. What you type is sent to YouTube.")),
         ], []),
 
-        new("Network", "broadcast", "Network Connections & Security", "System",
+        new("Network", "broadcast", "Network connections & security", "System",
         [
             Sec("Buffering",
                 C("net.preset", "Buffering", "Normal", ["Low latency", "Normal", "Smooth", "Custom"]),
@@ -756,14 +756,14 @@ public static class Settings
                 C("net.cipher", "Cipher preference", "Balanced", ["Balanced", "Performance", "Security", "Compatibility"], engine: true)),
         ], []),
 
-        new("Performance", "gauge", "Performance Settings", "System",
+        new("Performance", "gauge", "Performance settings", "System",
         [
             Sec("Decoding",
                 C("perf.hw", "Hardware-accelerated decoding", "Automatic", ["Automatic", "Direct3D 11", "DXVA2", "Off"], engine: true),
                 C("perf.postproc", "Video post-processing", "Off", ["Off", "Low", "Medium", "High"]).Off(NotInLibVlc),
                 C("perf.loopfilter", "Skip the H.264 loop filter", "Never", ["Never", "Non-reference frames", "Bidirectional frames", "Non-key frames", "All frames"], "Faster on weak CPUs, slightly blurrier.", engine: true),
                 N("perf.threads", "Decoding threads", 0, 0, 64, "", engine: true)),
-            Sec("Smooth Playback",
+            Sec("Smooth playback",
                 Act("Interface diagnostics", "Open", w => DialogWindow.InterfaceDiagnostics(w)),
                 T("perf.softwareui", "Interface compatibility mode", false, "Use if lyrics, buttons or backgrounds show black rectangles or incorrect colors. Draws the interface without GPU acceleration; video decoding is unchanged."),
                 T("perf.drop", "Drop frames when the system can't keep up", true, engine: true),
@@ -797,7 +797,7 @@ public static class Settings
                 C("rec.tuning", "Tuning", "None", ["None"]).Off()),
         ], []),
 
-        new("Extensions", "puzzle-piece", "Add-ons & Scripts", "System",
+        new("Extensions", "puzzle-piece", "Add-ons & scripts", "System",
         [
             Sec("Add-ons",
                 Act("Find more extensions", "Browse", _ => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://addons.videolan.org") { UseShellExecute = true })),

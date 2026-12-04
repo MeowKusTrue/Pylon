@@ -223,14 +223,14 @@ public partial class MainWindow
         var offset = k != null ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0;
         return Sub("Lyrics", null,
     [
-        Item("Show Lyrics", null, null, () => Settings.Set("ui.lyrics", !Settings.Bool("ui.lyrics")), check: Settings.Bool("ui.lyrics")),
-        Item("Find Lyrics…", null, null, FindLyrics, enabled: CurrentPath != null),
-        Item("Open Lyrics File…", null, null, OpenLyricsFile, enabled: CurrentPath is { } p && !p.Contains("://")),
+        Item("Show lyrics", null, null, () => Settings.Set("ui.lyrics", !Settings.Bool("ui.lyrics")), check: Settings.Bool("ui.lyrics")),
+        Item("Find lyrics…", null, null, FindLyrics, enabled: CurrentPath != null),
+        Item("Open lyrics file…", null, null, OpenLyricsFile, enabled: CurrentPath is { } p && !p.Contains("://")),
         Item("Lyrics only", null, KeyOf("lyricswindow"), OpenLyricsWindow),
         new Separator(),
-        Item("Show Lyrics Sooner", null, null, () => NudgeLyrics(+0.25, k)),
-        Item("Show Lyrics Later", null, null, () => NudgeLyrics(-0.25, k)),
-        Item(L.F("Reset Timing ({0} s)", offset.ToString("+0.00;-0.00;0")), null, null, () => NudgeLyrics(0, k), enabled: offset != 0),
+        Item("Show lyrics sooner", null, null, () => NudgeLyrics(+0.25, k)),
+        Item("Show lyrics later", null, null, () => NudgeLyrics(-0.25, k)),
+        Item(L.F("Reset timing ({0} s)", offset.ToString("+0.00;-0.00;0")), null, null, () => NudgeLyrics(0, k), enabled: offset != 0),
         // the recording found isn't the original release: the likely fix is the difference in length (a clip's intro)
         .. _lengthGap >= 1 && !RemoteShown ? new object[] { Item(L.F("Lyrics Later by {0} s (the recording's intro)", _lengthGap.ToString("0.0")), null, null, () => NudgeLyrics(-_lengthGap - LyricsOffset)) } : [],
     ]);

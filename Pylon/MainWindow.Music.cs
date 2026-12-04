@@ -81,7 +81,7 @@ public partial class MainWindow
     public bool IsDownloading(Playlist p) => _downloading.Contains(p);
 
     /// <summary>
-    /// "Download for Offline": every web song of the list is saved into a folder named after it (Settings → Library; one at a time, as the site has
+    /// "Download for offline": every web song of the list is saved into a folder named after it (Settings → Library; one at a time, as the site has
     /// it) and the list, other lists and the queue play the file from then on; it keeps the song's name, cover, album and
     /// ids, so lyrics and Discord still find it. Songs a Spotify sync adds later are downloaded too. Stopping keeps what's
     /// saved.
@@ -242,14 +242,14 @@ public partial class MainWindow
     }
 
     List<object> RadioMenuItems(string? path) => _radio == null
-        ? [Item("Radio by This Song", "radio", KeyOf("radio"), () => StartRadio(), enabled: path != null)]
+        ? [Item("Radio by this song", "radio", KeyOf("radio"), () => StartRadio(), enabled: path != null)]
         : [
             Sub("Radio", "radio", [
                 Item("Like: More Like This", null, KeyOf("like"), LikeSong),
                 Item("Dislike: Never Again", null, KeyOf("dislike"), DislikeSong),
                 new Separator(),
-                Item("Radio by This Song", null, KeyOf("radio"), () => StartRadio(), enabled: path != null),
-                Item("Stop the Radio", null, null, () => { _radio = null; Osd(L.T("The radio stops after the queue"), 2); }),
+                Item("Radio by this song", null, KeyOf("radio"), () => StartRadio(), enabled: path != null),
+                Item("Stop the radio", null, null, () => { _radio = null; Osd(L.T("The radio stops after the queue"), 2); }),
             ]),
         ];
 

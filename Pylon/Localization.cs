@@ -39,6 +39,8 @@ public static class L
         };
         _table = Files.TryGetValue(Code, out var f) ? Load(f.Path) : [];
         if (_table.Count == 0) Code = "en";
+        _folded = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in _table) _folded.TryAdd(k, v);
     }
 
     static Dictionary<string, (string, string)> Scan()
@@ -74,7 +76,9 @@ public static class L
     }
 
     /// <summary>Translation of an exact English UI string; unknown strings (file names, tags) pass through.</summary>
-    public static string T(string? s) => s == null ? "" : _table.TryGetValue(s, out var r) ? r : s;
+    public static string T(string? s) => s == null ? "" : _table.TryGetValue(s, out var r) || _folded.TryGetValue(s, out r) ? r : s;
+
+    static Dictionary<string, string> _folded = [];
 
     /// <summary>"5 items" / "5 элементов". Other languages: "{0} item" / "{0} items" in their file, plus "{0} items (few)" for 2–4 where it differs.</summary>
     public static string Items(int n)

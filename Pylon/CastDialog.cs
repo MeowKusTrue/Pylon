@@ -30,7 +30,7 @@ public partial class DialogWindow
         DockPanel.SetDock(qr, Dock.Left);
         row.Children.Add(qr);
         row.Children.Add(info);
-        var dlg = new DialogWindow(owner, "Phone Remote", Stack(Section(L.T("Phone Remote"), L.T("Control Pylon from your phone")), row)) { Width = 720 };
+        var dlg = new DialogWindow(owner, "Phone remote", Stack(Section(L.T("Phone remote"), L.T("Control Pylon from your phone")), row)) { Width = 720 };
         dlg.CancelBtn.Content = L.T("Keep it on");
         dlg.SaveBtn.Content = L.T("Turn off");
         return dlg.Run(() => true);
@@ -66,8 +66,8 @@ public partial class DialogWindow
         DockPanel.SetDock(qr, Dock.Left);
         row.Children.Add(qr);
         row.Children.Add(info);
-        var body = Stack(Section(L.T("Streaming to TV / Phone"), L.F("Now playing: {0}", cast.Title)), row);
-        var dlg = new DialogWindow(owner, "Stream to TV / Phone", body) { Width = 720 };
+        var body = Stack(Section(L.T("Streaming to TV / phone"), L.F("Now playing: {0}", cast.Title)), row);
+        var dlg = new DialogWindow(owner, "Stream to TV / phone", body) { Width = 720 };
         dlg.CancelBtn.Content = L.T("Keep streaming");
         dlg.SaveBtn.Content = L.T("Stop streaming");
         return dlg.Run(() => true);

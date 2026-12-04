@@ -87,11 +87,11 @@ public static partial class ShellRegistration
             using var cmd = proto.CreateSubKey(@"shell\open\command");
             cmd.SetValue("", open);
         }
-        // "Add to Music" on every audio format, whatever app opens it: a submenu with the music folders
+        // "Add to music" on every audio format, whatever app opens it: a submenu with the music folders
         foreach (var ext in MainWindow.AudioExt)
         {
             using var k = hkcu.CreateSubKey($@"{Classes}\SystemFileAssociations\{ext}\shell\Pylon.AddToMusic");
-            k.SetValue("MUIVerb", ru ? "Добавить в музыку" : "Add to Music");
+            k.SetValue("MUIVerb", ru ? "Добавить в музыку" : "Add to music");
             k.SetValue("Icon", $"{exe},0");
             k.SetValue("ExtendedSubCommandsKey", "Pylon.MusicMenu");
         }
@@ -103,7 +103,7 @@ public static partial class ShellRegistration
     static string? _musicMenuFor;
 
     /// <summary>
-    /// The folders under "Add to Music" in Explorer, rewritten when the library's music folders change. Each one runs
+    /// The folders under "Add to music" in Explorer, rewritten when the library's music folders change. Each one runs
     /// "Pylon.exe --add-to-music folder file" (one quick copy per selected file, no window). Only where Pylon is registered
     /// (an installed copy), never from a test profile: a portable or developer build leaves the registry alone.
     /// </summary>

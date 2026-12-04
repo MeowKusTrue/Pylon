@@ -9,7 +9,7 @@ namespace Pylon;
 public partial class DialogWindow
 {
     /// <summary>
-    /// "Edit Tags…": title, artist, album, album artist, year, track number, genre and the cover, written into the file
+    /// "Edit tags…": title, artist, album, album artist, year, track number, genre and the cover, written into the file
     /// itself (TagLib#: ID3 in MP3, Vorbis comments in FLAC / OGG / Opus, atoms in M4A / MP4, ASF in WMA). True when saved.
     /// </summary>
     public static bool EditTags(Window owner, string path, Action? release = null, Action? resume = null)
@@ -18,7 +18,7 @@ public partial class DialogWindow
         try { file = TagLib.File.Create(path); }
         catch (Exception e) when (e is TagLib.UnsupportedFormatException or TagLib.CorruptFileException or IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show(owner, L.F("Pylon can't edit the tags of this file ({0}).", e.Message), L.T("Edit Tags"));
+            MessageBox.Show(owner, L.F("Pylon can't edit the tags of this file ({0}).", e.Message), L.T("Edit tags"));
             return false;
         }
         using (file)
@@ -74,7 +74,7 @@ public partial class DialogWindow
             Grid.SetColumn(coverBox, 1);
             layout.Children.Add(fields);
             layout.Children.Add(coverBox);
-            var dlg = new DialogWindow(owner, "Edit Tags", Stack(Section(Path.GetFileName(path), "Saved into the file itself, so other players and phones see the same."), layout, Spacer(16))) { Width = 720 };
+            var dlg = new DialogWindow(owner, "Edit tags", Stack(Section(Path.GetFileName(path), "Saved into the file itself, so other players and phones see the same."), layout, Spacer(16))) { Width = 720 };
             dlg.SaveBtn.Content = L.T("Save");
             if (!dlg.Run(() => true)) return false;
 
@@ -92,7 +92,7 @@ public partial class DialogWindow
             try { file.Save(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or TagLib.CorruptFileException)
             {
-                MessageBox.Show(owner, L.F("The tags couldn't be saved ({0}).", e.Message), L.T("Edit Tags"));
+                MessageBox.Show(owner, L.F("The tags couldn't be saved ({0}).", e.Message), L.T("Edit tags"));
                 return false;
             }
             finally { resume?.Invoke(); }
@@ -125,7 +125,7 @@ public partial class DialogWindow
         ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("pl", "Polski"), ("tr", "Türkçe"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"),
     ];
 
-    /// <summary>"Subtitles from Speech…": language, quality, GPU, translation; the download size is shown before starting.</summary>
+    /// <summary>"Subtitles from speech…": language, quality, GPU, translation; the download size is shown before starting.</summary>
     public static Whisper.Options? WhisperOptions(Window owner)
     {
         var lang = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), ItemsSource = SpeechLanguages.Select(l => L.T(l.Name)).ToList(), SelectedIndex = 0, Margin = new Thickness(0, 0, 0, 12) };
@@ -161,7 +161,7 @@ public partial class DialogWindow
             Labeled(Whisper.HasNvidia ? "Use the NVIDIA graphics card" : "Use the graphics card (NVIDIA only)", gpu),
             Labeled("Translate into English", english),
             size, Spacer(14));
-        var dlg = new DialogWindow(owner, "Subtitles from Speech", body) { Width = 600 };
+        var dlg = new DialogWindow(owner, "Subtitles from speech", body) { Width = 600 };
         dlg.SaveBtn.Content = L.T("Start");
         return dlg.Run(() => true) ? Read() : null;
     }

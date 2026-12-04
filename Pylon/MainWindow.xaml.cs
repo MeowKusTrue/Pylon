@@ -417,9 +417,10 @@ public partial class MainWindow : Window
             foreach (var item in new object[]
             {
                 Item(_mp.IsPlaying ? "Pause" : "Play", _mp.IsPlaying ? "pause" : "play", null, TogglePlay),
-                Item("Previous Item", "skip-back", null, Previous, enabled: _index > 0),
-                Item("Next Item", "skip-forward", null, Next, enabled: _index >= 0 && _index < _queue.Count - 1),
+                Item("Previous item", "skip-back", null, Previous, enabled: _index > 0),
+                Item("Next item", "skip-forward", null, Next, enabled: _index >= 0 && _index < _queue.Count - 1),
                 new Separator(),
+                Item("Lyrics only", "microphone-stage-duotone", null, OpenLyricsWindow),
                 Item("Show Pylon", "app-window", null, ShowFromTray),
                 Item("Quit Pylon", "sign-out", null, Quit),
             }) cm.Items.Add(item);
@@ -708,7 +709,7 @@ public partial class MainWindow : Window
         Sidebar.Render();
     }
 
-    /// <summary>Right after the current item ("Play Next").</summary>
+    /// <summary>Right after the current item ("Play next").</summary>
     public void PlayNext(IEnumerable<string> items)
     {
         if (_index < 0) { Enqueue(items); return; }
@@ -980,9 +981,9 @@ public partial class MainWindow : Window
         // "Firefox:D:\…\profile" → "Firefox, profile"
         var what = tried == null ? null : tried.IndexOf(':') is var colon and > 0 ? $"{tried[..colon]}, {Path.GetFileName(tried[(colon + 1)..].TrimEnd('\\'))}" : tried;
         var pick = tried == null
-            ? DialogWindow.Choose(this, "Sign In to YouTube", "YouTube wants you signed in",
+            ? DialogWindow.Choose(this, "Sign in to YouTube", "YouTube wants you signed in",
                 options, "For age-restricted videos and \"confirm you're not a bot\": Pylon can use the sign-in of a browser where you're logged in to YouTube. The cookies stay on this computer and go only to YouTube. Firefox works best; close Chrome or Edge before using them.")
-            : DialogWindow.Choose(this, "Sign In to YouTube", L.F("The sign-in from {0} didn't work", what),
+            : DialogWindow.Choose(this, "Sign in to YouTube", L.F("The sign-in from {0} didn't work", what),
                 options, "YouTube didn't accept it: it's out of date, or that profile isn't signed in. Open YouTube in the browser you use every day, check that you're signed in, and choose that browser and profile here (or a fresh cookies.txt).");
         if (pick < 0 || pick == options.Count - 1) return false;
         if (pick == options.Count - 2)
@@ -999,7 +1000,7 @@ public partial class MainWindow : Window
         {
             0 => "",
             1 => profiles[0].Id,
-            _ => DialogWindow.Choose(this, "Sign In to YouTube", L.F("Which {0} profile is signed in to YouTube?", browser), [.. profiles.Select(p => p.Name)]) is var k and >= 0 ? profiles[k].Id : null,
+            _ => DialogWindow.Choose(this, "Sign in to YouTube", L.F("Which {0} profile is signed in to YouTube?", browser), [.. profiles.Select(p => p.Name)]) is var k and >= 0 ? profiles[k].Id : null,
         };
         if (profile == null) return false;
         Settings.Set("net.cookies", profile is "" or "Default" ? browser : $"{browser}:{profile}");
@@ -1395,7 +1396,7 @@ public partial class MainWindow : Window
         if (next >= 0 && next < _queue.Count) PlayAt(next);
     }
 
-    /// <summary>Stores position for history / "Continue Watching".</summary>
+    /// <summary>Stores position for history / "Continue watching".</summary>
     void SaveProgress(bool finished = false)
     {
         if (CurrentPath is not { } path || _mp.Length <= 0) return;
@@ -1444,7 +1445,7 @@ public partial class MainWindow : Window
         ArtPlaceholder.Visibility = bmp == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>"Recognize Song" (or a song without tags): title, artist, album and cover from its sound.</summary>
+    /// <summary>"Recognize song" (or a song without tags): title, artist, album and cover from its sound.</summary>
     readonly HashSet<string> _recognizeTried = [];
 
     async void RecognizeSong(string src, bool quiet = false)
@@ -2993,49 +2994,152 @@ public partial class MainWindow : Window
 
     void MenuBtn_Click(object sender, RoutedEventArgs e) => ShowMenu(MenuBtn, MainMenu());
 
-    object[] MainMenu() =>
-    [
-        Item("Search actions", "magnifying-glass", KeyOf("commands"), ShowCommandPalette),
-        Item("Undo queue change", "arrow-counter-clockwise", KeyOf("undoqueue"), UndoQueue, enabled: _queueHistory.Count > 0),
-        Sub("Library tools", "folder", [Item("Import playlist", null, null, ImportPlaylist),
-            Item("Export queue", null, null, () => ExportPlaylist(_queue)), Item("Find moved files", null, null, RelocateLibrary)]),
-        Item("Use current tracks for this folder", null, null, RememberSeriesTracks, enabled: CurrentPath is { } p && !p.Contains("://")),
-        Item("Playback diagnostics", null, null, ShowPlaybackPipeline),
-        Item("Open File(s)", "file-duotone", KeyOf("open"), OpenFiles),
-        Item("Open Folder", "folder-duotone", KeyOf("openfolder"), OpenFolder),
-        Item("Open Network Stream", "broadcast-duotone", KeyOf("openstream"), OpenStream),
-        Item("Control Another Player", "spotify-logo-duotone", null, () => { if (RemoteShown) CloseOtherPlayer(); else OpenOtherPlayer(); }, check: RemoteShown),
-        DiscMenu(),
-        Item("Convert", "arrows-left-right-duotone", KeyOf("convert"), OpenConverter),
-        Sub("Open Recent", "clock-counter-clockwise-duotone",
-            Library.Data.History.OrderByDescending(h => h.Value.LastPlayed).Take(12).Select(h => (object)Item(Library.TitleOf(h.Key), null, null, () => PlayList([h.Key], 0)))),
-        new Separator(),
-        Sub($"{L.T("Profile")} ({L.T(Settings.Str("general.profile") is { Length: > 0 } pr ? pr : "Default")})", "user-duotone",
-            Profiles.Names.Select(n => (object)Item(n, null, null, () => Profiles.Apply(n), check: (Settings.Str("general.profile") is { Length: > 0 } cur ? cur : "Default") == n))),
-        CastMenu(),
-        Item(_cast != null ? "Streaming to TV / Phone…" : "Stream to TV / Phone…", "broadcast-duotone", null, StreamToNetwork, check: _cast != null, enabled: _index >= 0 || _cast != null),
-        Item("Phone Remote…", "device-mobile-duotone", null, ShowRemote, check: _phoneRemote),
-        Item("Import from Spotify…", "spotify-logo-duotone", null, () =>
+    static string Tip(string name, string id) => KeyOf(id) is { Length: > 0 } k ? $"{L.T(name)} ({k})" : L.T(name);
+
+    /// <summary>A button inside a menu row: closes the menu, then runs <paramref name="act"/>.</summary>
+    Button MenuButton(object content, string tip, Action act, bool enabled = true, double pad = 0)
+    {
+        var b = new Button { Style = (Style)FindResource("FlatButton"), Content = content, ToolTip = tip, IsEnabled = enabled, Padding = new Thickness(pad) };
+        b.Click += (_, _) =>
         {
-            if (DialogWindow.AskName(this, "Import from Spotify", "Playlist, album or track link", "Copy it in Spotify: Share → Copy link. Songs you have play from disk, the rest from YouTube.", "https://open.spotify.com/playlist/…") is { } link)
-                ImportSpotify(link);
-        }),
-        Item("Lyrics only", "microphone-stage-duotone", KeyOf("lyricswindow"), OpenLyricsWindow),
-        _party != null ? Item("Leave Watch Party", "users-three-duotone", null, LeaveParty, check: true)
-            : _hosting ? Sub("Watch Together", "users-three-duotone", PartyMenu())
-            : Item("Watch Together…", "users-three-duotone", null, WatchTogether),
-        SleepMenu("moon-duotone"),
-        Item("Effects & Filters", "sliders-horizontal-duotone", KeyOf("effects"), ToggleEffects),
-        Item("Keyboard Shortcuts", "keyboard-duotone", null, () => DialogWindow.EditHotkeys(this)),
-        Item("Default Player & File Types…", "file-duotone", null, () => DialogWindow.FileTypes(this)),
-        Item("Customize Player", "paint-brush-duotone", null, ShowCustomize),
-        Item("Settings", "gear-six-duotone", KeyOf("settings"), OpenSettings),
-        Item("Check for Updates…", "arrow-circle-up-duotone", null, () => CheckForUpdates(manual: true)),
-        Item("Report a Problem…", "info-duotone", null, () => BugReport.Open(this, CurrentPath, _mp, Vlc.Version)),
-        Item("Background tasks…", "playlist", null, () => DialogWindow.BackgroundTasks(this)),
-        Item("Last playback error…", "info-duotone", null, () => { if (_lastPlaybackFailure is { } error) DialogWindow.PlaybackError(this, _lastFailedName, error); }, enabled: _lastPlaybackFailure != null),
-        Item("About Pylon", "info-duotone", KeyOf("about"), ShowAbout),
-    ];
+            for (DependencyObject? d = b; d != null; d = LogicalTreeHelper.GetParent(d))
+                if (d is ContextMenu cm) { cm.IsOpen = false; break; }
+            Dispatcher.InvokeAsync(act);
+        };
+        return b;
+    }
+
+    static MenuItem MenuHost(UIElement content, Style host) => new() { Header = content, Style = host };
+
+    object[] MainMenu()
+    {
+        var host = (Style)FindResource("MenuHost");
+        var local = CurrentPath is { } cur && !cur.Contains("://");
+        var drives = Settings.Drives();
+        var profile = Settings.Str("general.profile") is { Length: > 0 } pr ? pr : "Default";
+
+        var search = new Grid();
+        search.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        search.ColumnDefinitions.Add(new());
+        search.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var searchIcon = new Icon { Glyph = "magnifying-glass", Width = 18, Height = 18, Margin = new Thickness(0, 0, 10, 0) };
+        var searchText = new TextBlock { Text = L.T("Search actions…"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var searchKey = new TextBlock { Text = KeyOf("commands"), VerticalAlignment = VerticalAlignment.Center };
+        searchText.SetResourceReference(TextBlock.ForegroundProperty, "FgA3");
+        searchKey.SetResourceReference(TextBlock.ForegroundProperty, "FgA3");
+        Grid.SetColumn(searchText, 1);
+        Grid.SetColumn(searchKey, 2);
+        search.Children.Add(searchIcon);
+        search.Children.Add(searchText);
+        search.Children.Add(searchKey);
+        var searchBox = new Border { Height = 36, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Child = search };
+        searchBox.SetResourceReference(Border.BackgroundProperty, "BgB2");
+        searchBox.SetResourceReference(Border.BorderBrushProperty, "BgA4");
+        var searchRow = MenuButton(searchBox, Tip("Search actions", "commands"), ShowCommandPalette);
+        searchRow.Margin = new Thickness(0, 0, 0, 4);
+
+        UIElement Tile(string glyph, string label, string tip, Action act, bool enabled = true)
+        {
+            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            panel.Children.Add(new Icon { Glyph = glyph, HorizontalAlignment = HorizontalAlignment.Center });
+            panel.Children.Add(new TextBlock { Text = L.T(label), FontSize = 11, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center });
+            var b = MenuButton(panel, tip, act, enabled, 6);
+            b.Margin = new Thickness(2, 0, 2, 0);
+            return b;
+        }
+        var tiles = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 0, 0, 4) };
+        tiles.Children.Add(Tile("file-duotone", "File", Tip("Open file(s)", "open"), OpenFiles));
+        tiles.Children.Add(Tile("folder-duotone", "Folder", Tip("Open folder", "openfolder"), OpenFolder));
+        tiles.Children.Add(Tile("broadcast-duotone", "Stream", Tip("Open network stream", "openstream"), OpenStream));
+        tiles.Children.Add(Tile("disc-duotone", "Disc", L.T("Open disc"), () => ShowMenu(MenuBtn, DiscItems()), drives.Length > 0));
+
+        var cast = CastItems();
+        cast.Add(new Separator());
+        if (_index >= 0 || _cast != null)
+            cast.Add(Item(_cast != null ? "Streaming to TV / phone…" : "Stream to TV / phone…", null, null, StreamToNetwork, check: _cast != null));
+        cast.Add(Item("Phone remote…", null, null, ShowRemote, check: _phoneRemote));
+
+        var library = new List<object>
+        {
+            Item("Import from Spotify…", "spotify-logo-duotone", null, () =>
+            {
+                if (DialogWindow.AskName(this, "Import from Spotify", "Playlist, album or track link", "Copy it in Spotify: Share → Copy link. Songs you have play from disk, the rest from YouTube.", "https://open.spotify.com/playlist/…") is { } link)
+                    ImportSpotify(link);
+            }),
+            Item("Import playlist", null, null, ImportPlaylist),
+            Item("Export queue", null, null, () => ExportPlaylist(_queue)),
+            Item("Find moved files", null, null, RelocateLibrary),
+        };
+        if (local || _queueHistory.Count > 0) library.Add(new Separator());
+        if (local) library.Add(Item("Use current tracks for this folder", null, null, RememberSeriesTracks));
+        if (_queueHistory.Count > 0) library.Add(Item("Undo queue change", "arrow-counter-clockwise", KeyOf("undoqueue"), UndoQueue));
+
+        var chip = new StackPanel { Orientation = Orientation.Horizontal };
+        var initial = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Child = new TextBlock { Text = L.T(profile)[..1].ToUpperInvariant(), FontSize = 12, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+        initial.SetResourceReference(Border.BackgroundProperty, "Accent");
+        ((TextBlock)initial.Child).SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
+        chip.Children.Add(initial);
+        chip.Children.Add(new TextBlock { Text = L.T(profile), Margin = new Thickness(8, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center });
+        chip.Children.Add(new Icon { Glyph = "caret-down", Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center });
+        var profileBtn = MenuButton(chip, L.T("Profile"), () => ShowMenu(MenuBtn,
+            Profiles.Names.Select(n => (object)Item(n, null, null, () => Profiles.Apply(n), check: profile == n)).ToArray()), pad: 4);
+        profileBtn.Padding = new Thickness(4, 4, 8, 4);
+
+        Button Icn(string glyph, string name, string? id, Action act)
+        {
+            var b = MenuButton(new Icon { Glyph = glyph, Width = 20, Height = 20 }, id == null ? L.T(name) : Tip(name, id), act, pad: 6);
+            b.Margin = new Thickness(2, 0, 0, 0);
+            return b;
+        }
+        var footer = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(buttons, Dock.Right);
+        buttons.Children.Add(Icn("paint-brush-duotone", "Customize player", null, ShowCustomize));
+        buttons.Children.Add(Icn("keyboard-duotone", "Keyboard shortcuts", null, () => DialogWindow.EditHotkeys(this)));
+        buttons.Children.Add(Icn("gear-six-duotone", "Settings", "settings", OpenSettings));
+        buttons.Children.Add(Icn("info-duotone", "Help", null, () => ShowMenu(MenuBtn, HelpItems())));
+        footer.Children.Add(buttons);
+        footer.Children.Add(profileBtn);
+
+        var recent = Library.Data.History.OrderByDescending(h => h.Value.LastPlayed).Take(12).Select(h => (object)Item(Library.TitleOf(h.Key), null, null, () => PlayList([h.Key], 0))).ToList();
+        var rows = new List<object>
+        {
+            MenuHost(searchRow, host),
+            MenuHost(tiles, host),
+        };
+        if (recent.Count > 0) rows.Add(Sub("Open recent", "clock-counter-clockwise-duotone", recent));
+        rows.Add(Item("Control another player", "app-window", null, () => { if (RemoteShown) CloseOtherPlayer(); else OpenOtherPlayer(); }, check: RemoteShown));
+        rows.Add(Item("Lyrics only", "microphone-stage-duotone", KeyOf("lyricswindow"), OpenLyricsWindow));
+        rows.Add(Item("Convert", "arrows-left-right-duotone", KeyOf("convert"), OpenConverter));
+        rows.Add(Item("Effects & filters", "sliders-horizontal-duotone", KeyOf("effects"), ToggleEffects));
+        rows.Add(SleepMenu("moon-duotone"));
+        rows.Add(new Separator());
+        rows.Add(Sub("Cast", "screencast-duotone", cast));
+        rows.Add(_party != null ? Item("Leave watch party", "users-three-duotone", null, LeaveParty, check: true)
+            : _hosting ? Sub("Watch together", "users-three-duotone", PartyMenu())
+            : Item("Watch together…", "users-three-duotone", null, WatchTogether));
+        rows.Add(Sub("Library", "music-notes", library));
+        rows.Add(new Separator());
+        rows.Add(MenuHost(footer, host));
+        return [.. rows];
+    }
+
+    object[] HelpItems()
+    {
+        var items = new List<object>
+        {
+            Item("Check for updates…", null, null, () => CheckForUpdates(manual: true)),
+            Item("Report a problem…", null, null, () => BugReport.Open(this, CurrentPath, _mp, Vlc.Version)),
+            Item("Playback diagnostics", null, null, ShowPlaybackPipeline),
+        };
+        if (_lastPlaybackFailure != null)
+            items.Add(Item("Last playback error…", null, null, () => { if (_lastPlaybackFailure is { } error) DialogWindow.PlaybackError(this, _lastFailedName, error); }));
+        items.Add(Item("Background tasks…", null, null, () => DialogWindow.BackgroundTasks(this)));
+        items.Add(Item("Default player & file types…", null, null, () => DialogWindow.FileTypes(this)));
+        items.Add(new Separator());
+        items.Add(Item("About Pylon", null, KeyOf("about"), ShowAbout));
+        return [.. items];
+    }
 
     // ───────── Windows media session (volume flyout, lock screen, media keys) ─────────
 
@@ -3158,16 +3262,16 @@ public partial class MainWindow : Window
 
     MenuItem BookmarksMenu()
     {
-        var items = new List<object> { Item("Add Bookmark", null, KeyOf("bookmark"), AddBookmark, enabled: _index >= 0) };
+        var items = new List<object> { Item("Add bookmark", null, KeyOf("bookmark"), AddBookmark, enabled: _index >= 0) };
         var list = CurrentBookmarks;
         if (list.Count > 0) items.Add(new Separator());
         foreach (var b in list.ToList())
             items.Add(Sub($"{Fmt(b.Time)}   {b.Name}", null,
             [
-                Item("Go to Bookmark", null, null, () => SeekTo(b.Time)),
+                Item("Go to bookmark", null, null, () => SeekTo(b.Time)),
                 Item("Rename", null, null, () =>
                 {
-                    if (DialogWindow.AskName(this, "Rename Bookmark", "Name", "", "Bookmark name", b.Name) is not { } n) return;
+                    if (DialogWindow.AskName(this, "Rename bookmark", "Name", "", "Bookmark name", b.Name) is not { } n) return;
                     b.Name = n;
                     Library.Touch();
                 }),
@@ -3184,8 +3288,8 @@ public partial class MainWindow : Window
 
     MenuItem SleepMenu(string? glyph)
     {
-        var header = _sleepAt is { } at ? L.F("Sleep Timer ({0} min left)", Math.Max(1, (int)Math.Ceiling((at - DateTime.Now).TotalMinutes)))
-                   : _sleepEndOfItem ? L.T("Sleep Timer (end of item)") : L.T("Sleep Timer");
+        var header = _sleepAt is { } at ? L.F("Sleep timer ({0} min left)", Math.Max(1, (int)Math.Ceiling((at - DateTime.Now).TotalMinutes)))
+                   : _sleepEndOfItem ? L.T("Sleep timer (end of item)") : L.T("Sleep timer");
         return Sub(header, glyph,
         [
             Item("Off", null, null, () => SetSleep(0), check: _sleepAt == null && !_sleepEndOfItem),
@@ -3279,7 +3383,7 @@ public partial class MainWindow : Window
 
     string? SeriesFolder => CurrentPath is { } p && !p.Contains("://") ? Path.GetDirectoryName(p) : null;
 
-    /// <summary>The intro: a chapter called so, else the end the user marked for this folder ("Intro Ends Here").</summary>
+    /// <summary>The intro: a chapter called so, else the end the user marked for this folder ("Intro ends here").</summary>
     (long From, long To)? IntroRange()
     {
         for (var i = 0; i < _chapters.Length; i++)
@@ -3376,13 +3480,13 @@ public partial class MainWindow : Window
             if (IntroRange() is { } intro && t >= intro.From && t < intro.To - 2000)
             {
                 if (Settings.Bool("playback.autoskip") && _autoSkipped != intro.To) { _autoSkipped = intro.To; _mp.Time = intro.To; Osd(L.T("Intro skipped")); return; }
-                text = L.T("Skip Intro");
+                text = L.T("Skip intro");
                 _skip = () => _mp.Time = intro.To;
             }
             else if (len > 300_000 && (len - t < 30_000 || _chapters.LastOrDefault(c => c.Time <= t).Name is { } ch && Named(ch, CreditNames))
                      && (NextIndex(+1) is var n && n >= 0 && n < _queue.Count ? _queue[n] : NextInFolder()) is { } episode)
             {
-                text = $"{L.T("Next Episode")}  ·  {Path.GetFileNameWithoutExtension(episode)}";
+                text = $"{L.T("Next episode")}  ·  {Path.GetFileNameWithoutExtension(episode)}";
                 _skip = () => PlayEpisode(episode);
             }
         }
@@ -3439,23 +3543,19 @@ public partial class MainWindow : Window
         }
     }
 
-    MenuItem DiscMenu()
+    object[] DiscItems() => [.. Settings.Drives().SelectMany(d => new object[]
     {
-        var drives = Settings.Drives();
-        return Sub("Open Disc", "disc-duotone", drives.SelectMany(d => new object[]
-        {
-            Item($"DVD ({d})", null, null, () => OpenDisc("dvd", d)),
-            Item($"Blu-ray ({d})", null, null, () => OpenDisc("bluray", d)),
-            Item($"Audio CD ({d})", null, null, () => OpenDisc("cdda", d)),
-        }));
-    }
+        Item($"DVD ({d})", null, null, () => OpenDisc("dvd", d)),
+        Item($"Blu-ray ({d})", null, null, () => OpenDisc("bluray", d)),
+        Item($"Audio CD ({d})", null, null, () => OpenDisc("cdda", d)),
+    })];
 
-    MenuItem CastMenu()
+    List<object> CastItems()
     {
         var items = _castDevices.Select(d => (object)Item(d.Name, "television", null, () => CastTo(d), check: _castingTo == d)).ToList();
-        if (_castingTo != null) items.Add(Item("Stop Casting", null, null, () => CastTo(null)));
+        if (_castingTo != null) items.Add(Item("Stop casting", null, null, () => CastTo(null)));
         if (items.Count == 0) items.Add(Item(Settings.Bool("rec.cast") ? "Searching for devices…" : "Device discovery is off", null, null, () => { }, enabled: false));
-        return Sub("Chromecast", "screencast-duotone", items); // libVLC renderers; "Stream to TV / Phone" is the LAN stream
+        return items; // libVLC renderers; "Stream to TV / phone" is the LAN stream
     }
 
     void Stage_RightClick(object sender, MouseButtonEventArgs e)
@@ -3466,34 +3566,34 @@ public partial class MainWindow : Window
         {
             Item(_mp.IsPlaying ? "Pause" : "Play", _mp.IsPlaying ? "pause" : "play", KeyOf("play"), TogglePlay),
             Item("Stop", "stop", KeyOf("stop"), Stop, enabled: _index >= 0),
-            Item("Previous Item", "skip-back", KeyOf("prev"), Previous, enabled: _index > 0),
-            Item("Next Item", "skip-forward", KeyOf("next"), Next, enabled: _index >= 0 && _index < _queue.Count - 1),
-            Item(_recording ? "Stop Recording" : "Record", "record", KeyOf("record"), ToggleRecord, check: _recording, enabled: _index >= 0),
+            Item("Previous item", "skip-back", KeyOf("prev"), Previous, enabled: _index > 0),
+            Item("Next item", "skip-forward", KeyOf("next"), Next, enabled: _index >= 0 && _index < _queue.Count - 1),
+            Item(_recording ? "Stop recording" : "Record", "record", KeyOf("record"), ToggleRecord, check: _recording, enabled: _index >= 0),
             Item(_minimal ? "Show UI" : "Hide UI", "eye-slash", KeyOf("hideui"), ToggleMinimal, check: _minimal),
             new Separator(),
             Sub("Playback", "play-circle", [
-                .. speeds.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01)),
+                Sub("Speed", null, speeds.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01))),
                 new Separator(),
-                Item("Repeat One", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "One" ? "Off" : "One"), check: Settings.Str("playback.repeat") == "One"),
-                Item("Repeat All", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "All" ? "Off" : "All"), check: Settings.Str("playback.repeat") == "All"),
+                Item("Repeat one", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "One" ? "Off" : "One"), check: Settings.Str("playback.repeat") == "One"),
+                Item("Repeat all", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "All" ? "Off" : "All"), check: Settings.Str("playback.repeat") == "All"),
                 Item("Shuffle", null, null, () => Settings.Set("playback.shuffle", !Settings.Bool("playback.shuffle")), check: Settings.Bool("playback.shuffle")),
-                Item("Next Frame", null, KeyOf("frame"), NextFrame),
-                Item("Previous Frame", null, KeyOf("prevframe"), PreviousFrame, enabled: _index >= 0 && !_isAudio),
-                Item("A-B Loop", null, KeyOf("abloop"), ToggleAbLoop, check: _loopA >= 0, enabled: _index >= 0),
-                Item("Intro Ends Here", null, null, MarkIntroEnd, enabled: !_isAudio && SeriesFolder != null),
-                Item("Forget Intro", null, null, () => { Library.Data.IntroEnds.Remove(SeriesFolder!); Library.Touch(); }, enabled: SeriesFolder is { } sf && Library.Data.IntroEnds.ContainsKey(sf)),
-                Item("Save A-B Clip…", null, null, SaveClip, enabled: _loopB > _loopA && _loopA >= 0 && CurrentPath is { } cp && !cp.Contains("://")),
+                Item("Next frame", null, KeyOf("frame"), NextFrame, enabled: _index >= 0 && !_isAudio),
+                Item("Previous frame", null, KeyOf("prevframe"), PreviousFrame, enabled: _index >= 0 && !_isAudio),
+                Item("A-B loop", null, KeyOf("abloop"), ToggleAbLoop, check: _loopA >= 0, enabled: _index >= 0),
+                Item("Intro ends here", null, null, MarkIntroEnd, enabled: !_isAudio && SeriesFolder != null),
+                Item("Forget intro", null, null, () => { Library.Data.IntroEnds.Remove(SeriesFolder!); Library.Touch(); }, enabled: SeriesFolder is { } sf && Library.Data.IntroEnds.ContainsKey(sf)),
+                Item("Save A-B clip…", null, null, SaveClip, enabled: _loopB > _loopA && _loopA >= 0 && CurrentPath is { } cp && !cp.Contains("://")),
                 ChaptersMenu(),
                 BookmarksMenu(),
                 SleepMenu(null),
             ]),
             _isAudio ? Sub("Track", "music-note", TrackMenuItems()) : Sub("Video", "monitor", [
                 Item("Fullscreen", null, KeyOf("fullscreen"), ToggleFullscreen, check: _fullscreen),
-                Item("Take Snapshot", null, KeyOf("snapshot"), Snapshot, enabled: _index >= 0 && !_isAudio),
-                Sub("Aspect Ratio", null, Settings.Find("video.aspect")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("video.aspect", o), check: Settings.Str("video.aspect") == o))),
+                Item("Take snapshot", null, KeyOf("snapshot"), Snapshot, enabled: _index >= 0 && !_isAudio),
+                Sub("Aspect ratio", null, Settings.Find("video.aspect")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("video.aspect", o), check: Settings.Str("video.aspect") == o))),
                 Sub("Crop", null, Settings.Find("video.crop")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("video.crop", o), check: Settings.Str("video.crop") == o))),
                 Item("Reset 360° View", null, null, () => _view.Reset(), enabled: _is360),
-                Item("Contact Sheet…", null, null, MakeContactSheet, enabled: !_isAudio && CurrentPath is { } cs && !cs.Contains("://")),
+                Item("Contact sheet…", null, null, MakeContactSheet, enabled: !_isAudio && CurrentPath is { } cs && !cs.Contains("://")),
                 Sub("Deinterlace", null, new[] { "Automatic", "On", "Off" }.Select(o => (object)Item(o, null, null, () => Settings.Set("video.deint", o), check: Settings.Str("video.deint") == o))),
                 // the GPU's own enhancements (NVIDIA RTX Video, Intel VSR), one click instead of Settings → Video
                 Item("Super Resolution (RTX / Intel)", null, null, () => Settings.Set("video.upscale", Settings.Str("video.upscale") == "Super Resolution" ? "Linear" : "Super Resolution"), check: Settings.Str("video.upscale") == "Super Resolution"),
@@ -3502,20 +3602,28 @@ public partial class MainWindow : Window
             ]),
             Sub("Audio", "speaker-high", AudioMenuItems()),
             Sub("Subtitle", "subtitles", SubtitleMenuItems()),
-            Item("More Settings", "sliders-horizontal", KeyOf("effects"), ToggleEffects),
-            Item("Playlist", "queue", KeyOf("queue"), ToggleQueue),
-            Sub("Open Media", "folder-open", [Item("Open File(s)", null, KeyOf("open"), OpenFiles), Item("Open Folder", null, KeyOf("openfolder"), OpenFolder), Item("Open Network Stream", null, KeyOf("openstream"), OpenStream)]),
-            Item("Control Another Player", "spotify-logo-duotone", null, () => { if (RemoteShown) CloseOtherPlayer(); else OpenOtherPlayer(); }, check: RemoteShown),
+            Item("More settings", "sliders-horizontal", KeyOf("effects"), ToggleEffects),
+            Item("Queue", "queue", KeyOf("queue"), ToggleQueue),
+            Sub("Open media", "folder-open", [Item("Open file(s)", null, KeyOf("open"), OpenFiles), Item("Open folder", null, KeyOf("openfolder"), OpenFolder), Item("Open network stream", null, KeyOf("openstream"), OpenStream)]),
+            Item("Control another player", "spotify-logo-duotone", null, () => { if (RemoteShown) CloseOtherPlayer(); else OpenOtherPlayer(); }, check: RemoteShown),
             new Separator(),
             Item("Quit Pylon", "sign-out", KeyOf("quit"), Close),
         };
+        if (_isAudio && _index >= 0 && !RemoteShown && e.OriginalSource is Visual src && (src.IsDescendantOf(ArtFrame) || src.IsDescendantOf(MusicCaption)))
+        {
+            ShowAtMouse(NowPlayingItems());
+            e.Handled = true;
+            return;
+        }
         var cm = new ContextMenu { Placement = PlacementMode.MousePoint };
-        foreach (var i in items) cm.Items.Add(i);
+        var top = NowPlayingTop();
+        if (top.Count > 0) top.Add(new Separator());
+        foreach (var i in top.Concat(items)) cm.Items.Add(i);
         cm.IsOpen = true;
         e.Handled = true;
     }
 
-    /// <summary>"Add to Music": copies the songs into a music folder (off the UI thread: they can be big), then indexes them.</summary>
+    /// <summary>"Add to music": copies the songs into a music folder (off the UI thread: they can be big), then indexes them.</summary>
     public async void AddToMusic(List<string> files, string folder)
     {
         try
@@ -3532,14 +3640,7 @@ public partial class MainWindow : Window
     {
         var path = CurrentPath;
         var local = path != null && !path.Contains("://");
-        List<object> playlists = [.. Library.Data.Playlists.Select(p => (object)Item(p.Name, "playlist", null, () => { p.Items.Add(path!); Library.Touch(); }))];
-        if (playlists.Count > 0) playlists.Add(new Separator());
-        playlists.Add(Item("New Playlist…", "plus", null, () =>
-        {
-            if (DialogWindow.NewPlaylist(this, [path!]) is not { } r) return;
-            Library.Data.Playlists.Add(new Playlist { Name = r.Name, Items = r.Files, Thumb = r.Thumb });
-            Library.Touch();
-        }));
+        var playlists = PlaylistTargets(path);
         return
         [
             LyricsMenu(),
@@ -3551,14 +3652,14 @@ public partial class MainWindow : Window
                     Settings.Set("ui.spectrumstyle", v);
                 }, check: (Spectrum.On ? Spectrum.Style : "Off") == v)),
             ]),
-            Sub("Full-screen Visualizer", null, [.. new[] { "Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon" }.Select(v =>
+            Sub("Full-screen visualizer", null, [.. new[] { "Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon" }.Select(v =>
                 (object)Item(v, null, null, () => Settings.Set("ui.scene", v), check: (SceneView.On ? SceneView.Style : "Off") == v))]),
             Sub("Background", null, Settings.Find("ui.musicbg")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("ui.musicbg", o), check: Settings.Str("ui.musicbg") == o))),
-            .. Recognize.Possible ? new object[] { Item("Recognize Song", null, null, () => RecognizeSong(path!), enabled: local) } : [],
-            path == null ? Item("Add to Playlist", null, null, () => { }, enabled: false) : Sub("Add to Playlist", null, playlists),
-            !local || !_isAudio ? Item("Add to Music", null, null, () => { }, enabled: false)
-                : Sub("Add to Music", null, Library.MusicTargets().Select(d => (object)Item(d, "folder", null, () => AddToMusic([path!], d)))),
-            Item("Edit Tags…", null, null, () => EditTags(path!), enabled: local),
+            .. Recognize.Possible ? new object[] { Item("Recognize song", null, null, () => RecognizeSong(path!), enabled: local) } : [],
+            path == null ? Item("Add to playlist", null, null, () => { }, enabled: false) : Sub("Add to playlist", null, playlists),
+            !local || !_isAudio ? Item("Add to music", null, null, () => { }, enabled: false)
+                : Sub("Add to music", null, Library.MusicTargets().Select(d => (object)Item(d, "folder", null, () => AddToMusic([path!], d)))),
+            Item("Edit tags…", null, null, () => EditTags(path!), enabled: local),
             Item("Show in Explorer", null, null, () => Process.Start("explorer.exe", $"/select,\"{path}\""), enabled: local),
             Item("Convert…", null, KeyOf("convert"), OpenConverter, enabled: local),
         ];
@@ -3601,9 +3702,9 @@ public partial class MainWindow : Window
         }
         if (items.Count == 0) items.Add(Item("No audio tracks", null, null, () => { }, enabled: false));
         items.Add(new Separator());
-        items.Add(Sub("Output Device", null, (Settings.AudioDevices?.Invoke() ?? []).Select(d => (object)Item(d, null, null, () => Settings.Set("audio.device", d), check: Settings.Str("audio.device") == d))));
+        items.Add(Sub("Output device", null, (Settings.AudioDevices?.Invoke() ?? []).Select(d => (object)Item(d, null, null, () => Settings.Set("audio.device", d), check: Settings.Str("audio.device") == d))));
         items.Add(Item("Mute", null, KeyOf("mute"), ToggleMute, check: _mp.Mute));
-        items.Add(Item("Audio Effects…", null, null, () => ShowEffects(video: false)));
+        items.Add(Item("Audio effects…", null, null, () => ShowEffects(video: false)));
         return items;
     }
 
@@ -3616,13 +3717,13 @@ public partial class MainWindow : Window
             items.Add(Item(t.Name ?? L.F("Track {0}", id), null, null, () => ChooseSubtitleTrack(id), check: _mp.Spu == id));
         }
         if (items.Count > 0) items.Add(new Separator());
-        items.Add(Item("Add Subtitles…", "file-duotone", null, AddSubtitles, enabled: _index >= 0 && CurrentPath?.Contains("://") == false));
-        if (OnlineSubtitles.Possible) items.Add(Item("Find Subtitles Online…", "magnifying-glass", null, FindSubtitlesOnline, enabled: _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false));
+        items.Add(Item("Add subtitles…", "file-duotone", null, AddSubtitles, enabled: _index >= 0 && CurrentPath?.Contains("://") == false));
+        if (OnlineSubtitles.Possible) items.Add(Item("Find subtitles online…", "magnifying-glass", null, FindSubtitlesOnline, enabled: _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false));
         var local = _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false;
-        items.Add(Item("Sync Subtitles Automatically", null, null, SyncSubtitles, enabled: local && SubText.Beside(CurrentPath!).Count > 0));
-        if (local) items.Add(Sub("Second Subtitle", null, SecondSubtitleItems()));
-        items.Add(Item(_whisper != null ? "Stop Subtitles from Speech" : "Subtitles from Speech…", "microphone-stage", null, SubtitlesFromSpeech, enabled: local || _whisper != null));
-        items.Add(Item("Subtitle Settings…", null, null, () => OpenSettings("Subtitles")));
+        items.Add(Item("Sync subtitles automatically", null, null, SyncSubtitles, enabled: local && SubText.Beside(CurrentPath!).Count > 0));
+        if (local) items.Add(Sub("Second subtitle", null, SecondSubtitleItems()));
+        items.Add(Item(_whisper != null ? "Stop subtitles from speech" : "Subtitles from speech…", "microphone-stage", null, SubtitlesFromSpeech, enabled: local || _whisper != null));
+        items.Add(Item("Subtitle settings…", null, null, () => OpenSettings("Subtitles")));
         return items;
     }
 
@@ -3633,7 +3734,7 @@ public partial class MainWindow : Window
     {
         if (CurrentPath is not { } video) return;
         var files = SubText.Beside(video);
-        var subs = files.Count == 1 ? files[0] : DialogWindow.Choose(this, "Sync Subtitles Automatically", "Which subtitles?", [.. files.Select(Path.GetFileName)!]) is var k and >= 0 ? files[k] : null;
+        var subs = files.Count == 1 ? files[0] : DialogWindow.Choose(this, "Sync subtitles automatically", "Which subtitles?", [.. files.Select(Path.GetFileName)!]) is var k and >= 0 ? files[k] : null;
         if (subs == null) return;
         _syncing?.Cancel();
         _syncing = new CancellationTokenSource();
@@ -3670,7 +3771,7 @@ public partial class MainWindow : Window
         }
         Osd("", 0);
         if (found.Count == 0) { Osd(L.T("No subtitles found"), 3); return; }
-        var pick = DialogWindow.Choose(this, "Find Subtitles Online", "✓ = made for exactly this file",
+        var pick = DialogWindow.Choose(this, "Find subtitles online", "✓ = made for exactly this file",
             [.. found.Select(r => $"{(r.HashMatch ? "✓  " : "")}{r.Language.ToUpperInvariant()}  ·  {r.Name}  ·  {r.Downloads:N0}")]);
         if (pick < 0 || CurrentPath != video) return;
         try
@@ -3705,16 +3806,16 @@ public partial class MainWindow : Window
         ShowMenu(PSettingsBtn, [
             .. speeds.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01)),
             new Separator(),
-            Item("Effects & Filters", "sliders-horizontal-duotone", KeyOf("effects"), ToggleEffects),
-            Item("Playback Settings…", "gear-six-duotone", null, () => OpenSettings("Playback")),
+            Item("Effects & filters", "sliders-horizontal-duotone", KeyOf("effects"), ToggleEffects),
+            Item("Playback settings…", "gear-six-duotone", null, () => OpenSettings("Playback")),
         ]);
     }
 
     /// <summary>The rail's "+" button.</summary>
     public void ShowOpenMenu(FrameworkElement anchor) => ShowMenu(anchor,
-        Item("Open File(s)", "file-duotone", KeyOf("open"), OpenFiles),
-        Item("Open Folder", "folder-duotone", KeyOf("openfolder"), OpenFolder),
-        Item("Open Network Stream", "broadcast-duotone", KeyOf("openstream"), OpenStream));
+        Item("Open file(s)", "file-duotone", KeyOf("open"), OpenFiles),
+        Item("Open folder", "folder-duotone", KeyOf("openfolder"), OpenFolder),
+        Item("Open network stream", "broadcast-duotone", KeyOf("openstream"), OpenStream));
 
     /// <summary>Opens a styled menu above the anchor (or below / beside it when the anchor sits in the top bar / rail).</summary>
     void ShowMenu(FrameworkElement anchor, params object[] items)

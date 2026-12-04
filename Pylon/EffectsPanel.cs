@@ -38,11 +38,11 @@ public class EffectsPanel : Border
     void Render()
     {
         var header = new DockPanel { Margin = new Thickness(0, 0, 8, 16) };
-        var close = new Button { Style = St("IconButton"), Tag = "x", Padding = new Thickness(2) };
+        var close = new Button { Style = St("IconButton"), Tag = "x", Padding = new Thickness(2), ToolTip = L.T("Close") };
         close.Click += (_, _) => CloseRequested?.Invoke();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(new TextBlock { Text = L.T("Effects & Filters"), FontSize = 16, Foreground = R("FgA0"), VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = L.T("Effects & filters"), FontSize = 16, Foreground = R("FgA0"), VerticalAlignment = VerticalAlignment.Center });
 
         var tabs = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, 8, 16) };
         foreach (var (name, isVideo) in new[] { ("Audio", false), ("Video", true) })
@@ -67,7 +67,7 @@ public class EffectsPanel : Border
             Card("Equalizer", "audio.eq", Row("audio.eqpreset"), EqualizerBands(), Row("audio.eq2pass", false));
             Card("Compressor", "audio.compressor", [.. Effects.Audio[0].Opts.Select(o => OptView.Row(o, stacked: true)), Reset("Reset compressor", [.. Effects.Audio[0].Opts.Select(o => o.Key)])]);
             Card("Spatializer", "audio.spatial", [Row("audio.spatialmode"), .. Effects.Audio[1].Opts.Select(o => OptView.Row(o, stacked: true))]);
-            Card("Voice & Pitch", null, Row("audio.pitch", false), Row("audio.karaoke", false), Row("audio.chorus", false), Row("audio.normalize", false));
+            Card("Voice & pitch", null, Row("audio.pitch", false), Row("audio.karaoke", false), Row("audio.chorus", false), Row("audio.normalize", false));
         }
 
         Child = new DockPanel

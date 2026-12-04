@@ -122,7 +122,7 @@ public partial class DialogWindow
         DockPanel.SetDock(qr, Dock.Left);
         row.Children.Add(qr);
         row.Children.Add(info);
-        var dlg = new DialogWindow(owner, "Watch Together", Stack(Section(L.T("Watch Together"), L.T("You lead: play, pause and seeking follow you")), row)) { Width = 720 };
+        var dlg = new DialogWindow(owner, "Watch together", Stack(Section(L.T("Watch together"), L.T("You lead: play, pause and seeking follow you")), row)) { Width = 720 };
         dlg.CancelBtn.Content = L.T("Keep it on");
         dlg.SaveBtn.Content = L.T("Stop");
         return dlg.Run(() => true);

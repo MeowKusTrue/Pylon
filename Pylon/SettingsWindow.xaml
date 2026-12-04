@@ -29,7 +29,7 @@
             <DockPanel Grid.Column="1">
                 <Border DockPanel.Dock="Top" Background="Transparent" BorderBrush="{DynamicResource DividerDim}" BorderThickness="0,0,0,1" Padding="24,0,10,0" Height="56" MouseLeftButtonDown="Drag">
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Tag="x" Width="32" VerticalAlignment="Center" Click="Close_Click"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Tag="x" Width="32" VerticalAlignment="Center" Click="Close_Click" ToolTip="{local:T 'Close'}"/>
                         <TextBlock x:Name="PageTitle" FontSize="16" Foreground="{DynamicResource FgA0}" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>

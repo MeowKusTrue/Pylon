@@ -41,11 +41,11 @@ public partial class MainWindow
 
     void WatchTogether()
     {
-        var pick = DialogWindow.Choose(this, "Watch Together", "One timeline for everyone, like split-screen co-op: anyone's pause pauses all, anyone's seek moves all. Those who have the same file play their own copy; the others watch your stream.",
+        var pick = DialogWindow.Choose(this, "Watch together", "One timeline for everyone, like split-screen co-op: anyone's pause pauses all, anyone's seek moves all. Those who have the same file play their own copy; the others watch your stream.",
             [L.T("Invite friends: they follow you"), L.T("Join a friend")]);
         if (pick == 0) HostParty();
         if (pick != 1) return;
-        if (DialogWindow.AskName(this, "Watch Together", "Your friend's address", "The link from their Pylon (⋯ → Watch Together → Invite friends), or from their room's page.", "https://…/r/…/  ·  http://192.168.1.10:51234/…/") is not { } url) return;
+        if (DialogWindow.AskName(this, "Watch together", "Your friend's address", "The link from their Pylon (⋯ → Watch Together → Invite friends), or from their room's page.", "https://…/r/…/  ·  http://192.168.1.10:51234/…/") is not { } url) return;
         JoinParty(url);
     }
 
@@ -74,12 +74,12 @@ public partial class MainWindow
 
     object[] PartyMenu() => _hosting
         ? [
-            Item("Copy Invite Link", "copy", null, () => { Clipboard.SetText(_relay?.RoomUrl ?? _remote?.Url ?? ""); Osd(L.T("Invite link copied"), 2); }),
-            Item("Show Invite", "broadcast", null, HostParty),
+            Item("Copy invite link", "copy", null, () => { Clipboard.SetText(_relay?.RoomUrl ?? _remote?.Url ?? ""); Osd(L.T("Invite link copied"), 2); }),
+            Item("Show invite", "broadcast", null, HostParty),
             new Separator(),
-            Item("Stop Watch Together", "stop", null, StopHosting),
+            Item("Stop watch together", "stop", null, StopHosting),
         ]
-        : [Item("Leave Watch Party", "sign-out", null, LeaveParty)];
+        : [Item("Leave watch party", "sign-out", null, LeaveParty)];
 
     void StartHosting()
     {
@@ -107,7 +107,7 @@ public partial class MainWindow
         StopStreaming();
         if (!_phoneRemote) { _remote?.Dispose(); _remote = null; } // the phone remote may still use the same server
         UpdatePartyPill();
-        Osd(L.T("Watch Together stopped"), 2);
+        Osd(L.T("Watch together stopped"), 2);
     }
 
     /// <summary>A guest's command through the relay: "toggle::Ann", "seek:754000:Ann".</summary>

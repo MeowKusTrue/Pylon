@@ -110,10 +110,10 @@ public partial class DialogWindow : Window
         var details = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(thumbBox, Dock.Right);
         details.Children.Add(thumbBox);
-        details.Children.Add(Stack(Section("Playlist Details", "The playlist will be saved and displayed with this title and thumbnail."), name));
+        details.Children.Add(Stack(Section("Playlist details", "The playlist will be saved and displayed with this title and thumbnail."), name));
 
-        var body = Stack(details, Spacer(20), Divider(), Spacer(20), Section("Select Files", "These files will be added to the playlist."), drop);
-        dlg = new DialogWindow(owner, "New Playlist", body);
+        var body = Stack(details, Spacer(20), Divider(), Spacer(20), Section("Select files", "These files will be added to the playlist."), drop);
+        dlg = new DialogWindow(owner, "New playlist", body);
         return dlg.Run(() => name.Text.Trim().Length > 0, name) ? (name.Text.Trim(), files, thumb) : null;
     }
 
@@ -125,11 +125,11 @@ public partial class DialogWindow : Window
         urls.VerticalContentAlignment = VerticalAlignment.Top;
         urls.TextWrapping = TextWrapping.NoWrap;
         var name = Input("e.g., Favorite TV Channels");
-        var optional = Section("Playlist Name", "The playlist will be saved and displayed with this title.");
+        var optional = Section("Playlist name", "The playlist will be saved and displayed with this title.");
         ((TextBlock)optional.Children[0]).Inlines.Add(new System.Windows.Documents.Run(" " + L.T("(optional)")) { Foreground = Brush("#6B6B6B") });
 
         var body = Stack(Section("Network URL", "You can enter multiple links to load."), urls, Spacer(20), Divider(), Spacer(20), optional, name, Spacer(40));
-        var dlg = new DialogWindow(owner, "Open Network Stream", body) { Width = 1078 };
+        var dlg = new DialogWindow(owner, "Open network stream", body) { Width = 1078 };
         dlg.SaveBtn.Content = L.T("Open");
         List<string> Links() => urls.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(u => Uri.TryCreate(u, UriKind.Absolute, out var x) && !x.IsFile).ToList();
@@ -145,14 +145,14 @@ public partial class DialogWindow : Window
         Button? capturing = null;
         Action<string>? capture = null;
 
-        var search = Input("Search Keyboard Shortcuts...");
-        var field = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), Width = 160, Margin = new Thickness(12, 0, 0, 0), ItemsSource = new[] { L.T("All Fields"), L.T("Action"), L.T("Hotkey") }, SelectedIndex = 0 };
+        var search = Input("Search keyboard shortcuts...");
+        var field = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), Width = 160, Margin = new Thickness(12, 0, 0, 0), ItemsSource = new[] { L.T("All fields"), L.T("Action"), L.T("Hotkey") }, SelectedIndex = 0 };
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         DockPanel.SetDock(field, Dock.Right);
         top.Children.Add(field);
         top.Children.Add(search);
 
-        var header = Columns(Label("Action"), Label("Hotkey"), Label("Global Hotkey"));
+        var header = Columns(Label("Action"), Label("Hotkey"), Label("Global hotkey"));
         header.Margin = new Thickness(0, 0, 0, 8);
         var list = new StackPanel();
         var scroll = new ScrollViewer { Height = 470, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Padding = new Thickness(0, 0, 8, 0) };
@@ -197,7 +197,7 @@ public partial class DialogWindow : Window
         field.SelectionChanged += (_, _) => Fill();
         Fill();
 
-        var dlg = new DialogWindow(owner, "Keyboard Shortcuts", Stack(top, header, Divider(), Spacer(8), scroll, Spacer(10))) { Width = 1080 };
+        var dlg = new DialogWindow(owner, "Keyboard shortcuts", Stack(top, header, Divider(), Spacer(8), scroll, Spacer(10))) { Width = 1080 };
         dlg.PreviewKeyDown += (_, e) =>
         {
             if (capturing == null) return;
@@ -395,7 +395,7 @@ public partial class DialogWindow : Window
         var status = new TextBlock { Text = L.T("Looking through your drives…"), FontSize = 13, Foreground = R("FgA3"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 10) };
         var list = new StackPanel();
         var picks = new List<(CheckBox Box, string Folder)>();
-        var dlg = new DialogWindow(owner, "Find Music", Stack(
+        var dlg = new DialogWindow(owner, "Find music", Stack(
             Section(L.T("Music on this computer"), L.T("Folders with songs on your drives (programs, games and Windows are skipped). The ones left on are added to Music.")),
             status, new ScrollViewer { Content = list, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Spacer(10))) { Width = 680 };
         dlg.SaveBtn.Content = L.T("Add");
@@ -486,8 +486,6 @@ public partial class DialogWindow : Window
         var dir = Path.GetDirectoryName(video) ?? "";
         var videos = Directory.Exists(dir) ? Library.MediaFiles(dir).Where(Library.IsVideo).ToList() : [video];
         var target = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), Width = 240, ItemsSource = new[] { L.T("To this file"), L.T("To this folder") }, SelectedIndex = 0 };
-        var origin = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), Width = 240, Margin = new Thickness(12, 0, 0, 0), ItemsSource = new[] { L.T("From computer"), L.T("From OpenSubtitles (needs an account)") }, SelectedIndex = 0 };
-        origin.SelectionChanged += (_, _) => origin.SelectedIndex = 0; // only local files for now
 
         var mapping = new StackPanel();
         var dropText = new TextBlock { Foreground = R("FgA4"), FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center };
@@ -537,10 +535,10 @@ public partial class DialogWindow : Window
         target.SelectionChanged += (_, _) => Refresh();
         Refresh();
 
-        var options = new StackPanel { Orientation = Orientation.Horizontal, Children = { target, origin } };
-        var body = Stack(Section("Add Subtitles", $"{(target.SelectedIndex == 0 ? Path.GetFileName(video) : dir)}"), options, drop,
+        var options = new StackPanel { Orientation = Orientation.Horizontal, Children = { target } };
+        var body = Stack(Section("Add subtitles", $"{(target.SelectedIndex == 0 ? Path.GetFileName(video) : dir)}"), options, drop,
             new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = mapping }, Spacer(10));
-        dlg = new DialogWindow(owner, "Add Subtitles", body) { Width = 1080 };
+        dlg = new DialogWindow(owner, "Add subtitles", body) { Width = 1080 };
         return dlg.Run(() => subs.Count > 0) ? Map() : null;
 
         static string? Tag(string path)

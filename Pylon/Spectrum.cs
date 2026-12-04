@@ -225,6 +225,7 @@ public static class AudioTap
     }
 
     static Thread? _thread;
+    static string? _logged;
 
     static void Start()
     {
@@ -321,15 +322,20 @@ public static class AudioTap
     {
         IAudioClient? client = null;
         IAudioCaptureClient? capture = null;
+        var step = "activate";
         try
         {
             client = Activate();
+            step = "initialize";
             var format = new WaveFormat { Tag = 3, Channels = 2, Rate = Rate, Bits = 32, BlockAlign = 8, BytesPerSec = Rate * 8 }; // float: low volumes keep their detail
             client.Initialize(0, 0x00020000 | 0x80000000, 2_000_000, 0, ref format, IntPtr.Zero); // shared, LOOPBACK | AUTOCONVERTPCM, 200 ms
+            step = "service";
             var iid = typeof(IAudioCaptureClient).GUID;
             client.GetService(ref iid, out var service);
             capture = (IAudioCaptureClient)service;
+            step = "start";
             client.Start();
+            step = "read";
             while (Volatile.Read(ref _gen) == gen)
             {
                 Thread.Sleep(15);
@@ -350,6 +356,8 @@ public static class AudioTap
         catch (Exception e) when (e is COMException or InvalidCastException or EntryPointNotFoundException or TimeoutException)
         {
             // older Windows without process loopback: the spectrum just stays empty
+            var key = $"{_target} {step} {e.HResult:X8}";
+            if (_logged != key) { _logged = key; ErrorLog.Note("spectrum capture", $"pid {_target}, step {step}, HRESULT 0x{e.HResult:X8}: {e.Message}"); }
         }
         finally
         {

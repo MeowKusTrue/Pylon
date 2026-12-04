@@ -105,6 +105,13 @@ public class LyricsView : Grid
     /// <summary>Centred lines.</summary>
     public bool Center { get => _center; set { if (_center == value) return; _center = value; Restyle(); } }
 
+    /// <summary>Forces the text colour (the host sits on a light or see-through background); null = the theme's.</summary>
+    public Color? Fg;
+
+    double _inset;
+    /// <summary>Space at the top that something floats over (a header): lines are centred below it.</summary>
+    public double Inset { get => _inset; set { if (_inset == value) return; _inset = value; Canvas.SetTop(_stack, value); _target = null; } }
+
     public LyricsView()
     {
         ClipToBounds = true;
@@ -328,7 +335,7 @@ public class LyricsView : Grid
         _lines.Clear();
         _stack.Children.Clear();
         _message.Visibility = Visibility.Collapsed;
-        _fg = TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White;
+        _fg = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
         // the sung color: the text's own, or the cover's main tone made readable; Bloom's rim and the glows: the cover's
         // other tone (its main one when the words keep the text color), else the accent
         var accent = TryFindResource("Accent") is SolidColorBrush ac ? ac.Color : Colors.Orange;
@@ -372,7 +379,7 @@ public class LyricsView : Grid
         _target = null;
         _blurFor = -2;
         Hook();
-        if (doc.Synced) Update();
+        if (doc.Synced) { _lastFrame = double.NaN; Update(); _lastFrame = double.NaN; }
         else foreach (var lv in _lines) { lv.Root.Opacity = 0.9; foreach (var p in lv.Parts) Fill(p, 1); }
 
         void Add(LineView lv) { _lines.Add(lv); _stack.Children.Add(lv.Root); }
@@ -580,17 +587,17 @@ public class LyricsView : Grid
         ShowBar(true);
         _barHide.Stop();
         _barHide.Start();
-        var max = Math.Max(0, _stack.ActualHeight - ActualHeight);
-        Motion.Animate(_scroll, TranslateTransform.YProperty, Math.Clamp(_scroll.Y + e.Delta * 0.8, -max, ActualHeight / 2), Spring.Snappy);
+        var max = Math.Max(0, _stack.ActualHeight - (ActualHeight - _inset));
+        Motion.Animate(_scroll, TranslateTransform.YProperty, Math.Clamp(_scroll.Y + e.Delta * 0.8, -max, (ActualHeight - _inset) / 2), Spring.Snappy);
         e.Handled = true;
     }
 
     void Hook()
     {
-        var on = IsVisible && _doc is { Synced: true } && !Motion.Asleep;
+        var on = IsVisible && _doc is { Synced: true } && !Motion.SleepsFor(this);
         if (on == _hooked) return;
         _hooked = on;
-        _lastFrame = _clock.Elapsed.TotalSeconds;
+        _lastFrame = double.NaN;
         if (on) CompositionTarget.Rendering += Tick;
         else CompositionTarget.Rendering -= Tick;
     }
@@ -598,9 +605,14 @@ public class LyricsView : Grid
     // 60 updates a second look the same as 180 and cost a third: Rendering fires at the monitor's rate
     void Tick(object? sender, EventArgs e)
     {
-        if (_clock.Elapsed.TotalSeconds - _lastFrame < (Slow ? 1 / 31.0 : 1 / 62.0)) return;
-        Update();
+        var rt = ((RenderingEventArgs)e).RenderingTime.TotalSeconds;
+        if (rt == _lastRt) return;
+        _lastRt = rt;
+        if (rt - _lastFrame < (Slow ? 1 / 31.0 : 1 / 62.0) * 0.75) return;
+        Update(rt);
     }
+
+    double _lastRt = -1;
 
 #if DEBUG
     internal void DebugFrame() => Update();
@@ -611,12 +623,12 @@ public class LyricsView : Grid
 
     bool _snap; // the next placement jumps instead of gliding (fresh lyrics, or rebuilt for a new width)
 
-    void Update()
+    void Update(double now = double.NaN)
     {
         if (_doc == null || Clock == null) return;
         var t = Clock() + Lead;
-        var now = _clock.Elapsed.TotalSeconds;
-        var dt = Math.Min(0.25, now - _lastFrame);
+        if (double.IsNaN(now)) now = _clock.Elapsed.TotalSeconds;
+        var dt = double.IsNaN(_lastFrame) ? 0.016 : Math.Clamp(now - _lastFrame, 0, 0.25);
         _lastFrame = now;
 
         // the line being sung (the first one, if lines overlap), else the last one started
@@ -653,7 +665,7 @@ public class LyricsView : Grid
             // soft fade near the top and bottom edges. The line's place is read from layout every frame (a field read):
             // positions cached "after layout" went stale. When the first line was the collapsed intro dots (never arranged),
             // every line stayed at 0 after a rebuild and the fade hid them all
-            var y = VisualTreeHelper.GetOffset(lv.Root).Y + _scroll.Y;
+            var y = VisualTreeHelper.GetOffset(lv.Root).Y + _scroll.Y + _inset;
             var edge = Math.Clamp(Math.Min(y + lv.Root.ActualHeight, ActualHeight - y) / 70, 0, 1);
             var fade = edge * edge * (3 - 2 * edge);
             if (Math.Abs(lv.Root.Child.Opacity - fade) > 0.005) lv.Root.Child.Opacity = fade;
@@ -699,7 +711,7 @@ public class LyricsView : Grid
         {
             _target = next;
             _manualUntil = DateTime.MinValue;
-            _goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - ActualHeight / 2);
+            _goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - (ActualHeight - _inset) / 2);
             if (_snap) Motion.Set(_scroll, TranslateTransform.YProperty, _goal); // no swoop down from the top of the song
             else if (_style != "Spicy") Motion.Animate(_scroll, TranslateTransform.YProperty, _goal, Spring.Smooth);
             _snap = false;
@@ -938,8 +950,8 @@ public class LyricsView : Grid
     {
         radius *= 1.4;
         opacity = Math.Min(1, opacity * 1.5);
-        if (!Changed(ref p.Go, opacity, 0.01) & !Changed(ref p.Gb, radius, 0.5)) return;
-        if (opacity < 0.02 || Light) { p.El.Effect = null; return; } // a glow is a shadow effect per word: the light styles skip it
+        if (!Changed(ref p.Go, opacity, 0.01) & !Changed(ref p.Gb, radius, 1.0)) return;
+        if (opacity < 0.02 || Light || _fg.R + _fg.G + _fg.B < 384) { p.El.Effect = null; return; } // a glow is a shadow effect per word: the light styles skip it
         if (p.El.Effect is not DropShadowEffect glow)
             p.El.Effect = glow = new DropShadowEffect { ShadowDepth = 0, Color = _fg, RenderingBias = RenderingBias.Performance };
         glow.BlurRadius = radius * 1.5;

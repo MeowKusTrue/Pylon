@@ -73,7 +73,7 @@ public partial class SettingsWindow : Window
         if (advanced.Count > 0)
         {
             Page.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("DividerDim"), Margin = new Thickness(0, 18, 0, 0) });
-            Page.Children.Add(new TextBlock { Text = L.T("Advanced Options"), FontSize = 13, Foreground = (Brush)FindResource("FgA3"), Margin = new Thickness(0, 14, 0, 0) });
+            Page.Children.Add(new TextBlock { Text = L.T("Advanced options"), FontSize = 13, Foreground = (Brush)FindResource("FgA3"), Margin = new Thickness(0, 14, 0, 0) });
             foreach (var s in advanced) AddSection(s);
         }
     }

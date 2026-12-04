@@ -186,11 +186,11 @@
                                 CornerRadius="10" Background="{DynamicResource MenuBg}" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="ResumeText" FontSize="16" Foreground="{DynamicResource FgA1}" VerticalAlignment="Center" Margin="0,0,40,0" FontFamily="{StaticResource Inter}"/>
-                                <Button Content="{local:T 'Continue Watching'}" Style="{StaticResource PrimaryButton}" Click="Resume_Click" FontFamily="{StaticResource Inter}"/>
-                                <Button Style="{StaticResource IconButton}" Tag="x" Margin="6,0,0,0" Click="ResumeClose_Click"/>
+                                <Button Content="{local:T 'Continue watching'}" Style="{StaticResource PrimaryButton}" Click="Resume_Click" FontFamily="{StaticResource Inter}"/>
+                                <Button Style="{StaticResource IconButton}" Tag="x" Margin="6,0,0,0" Click="ResumeClose_Click" ToolTip="{local:T 'Close'}"/>
                             </StackPanel>
                         </Border>
-                        <!-- "Skip Intro" / "Next Episode" -->
+                        <!-- "Skip intro" / "Next episode" -->
                         <Button x:Name="SkipBtn" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,28,28" Style="{StaticResource PrimaryButton}"
                                 Visibility="Collapsed" Click="Skip_Click" FontFamily="{StaticResource Inter}"/>
                         <ContentControl x:Name="OverlayControlsHost" VerticalAlignment="Bottom"/>
@@ -259,7 +259,7 @@
                     <Button x:Name="SubsBtn" Style="{StaticResource IconButton}" Tag="subtitles" Width="30" Margin="12,0,0,0" Click="Subs_Click" ToolTip="{local:T 'Subtitles'}"/>
                     <Button x:Name="PSettingsBtn" Style="{StaticResource IconButton}" Tag="sliders-horizontal" Width="30" Margin="12,0,0,0" Click="PSettings_Click" ToolTip="{local:T 'Playback'}"/>
                     <Button x:Name="FullBtn" Style="{StaticResource IconButton}" Tag="corners-out" Width="30" Margin="12,0,0,0" Click="Full_Click" ToolTip="{local:T 'Fullscreen (F)'}" Visibility="Collapsed"/>
-                    <ToggleButton x:Name="ListBtn" Style="{StaticResource IconButton}" Tag="queue" Width="30" Margin="20,0,0,0" Click="ListBtn_Click" ToolTip="{local:T 'Now playing'}"/>
+                    <ToggleButton x:Name="ListBtn" Style="{StaticResource IconButton}" Tag="queue" Width="30" Margin="20,0,0,0" Click="ListBtn_Click" ToolTip="{local:T 'Queue'}"/>
                     <Button x:Name="MiniBtn" Style="{StaticResource IconButton}" Tag="picture-in-picture" Width="30" Margin="12,0,0,0" Click="Mini_Click" ToolTip="{local:T 'Miniplayer (Ctrl+M)'}" Visibility="Collapsed"/>
                 </StackPanel>
 
@@ -292,16 +292,16 @@
                 <Grid Margin="0,10,0,0">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
                         <Button Style="{StaticResource IconButton}" Tag="arrows-out-simple" Click="Mini_Click" ToolTip="{local:T 'Back to the full player'}"/>
-                        <Button Style="{StaticResource IconButton}" Tag="queue" Margin="4,0,0,0" Click="MiniQueue_Click" ToolTip="{local:T 'Now playing'}"/>
+                        <Button Style="{StaticResource IconButton}" Tag="queue" Margin="4,0,0,0" Click="MiniQueue_Click" ToolTip="{local:T 'Queue'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource IconButton}" Tag="skip-back-fill" Click="Prev_Click"/>
-                        <ToggleButton x:Name="MiniPlay" Style="{StaticResource PlayButton}" Margin="10,0" Click="Play_Click"/>
-                        <Button Style="{StaticResource IconButton}" Tag="skip-forward-fill" Click="Next_Click"/>
+                        <Button Style="{StaticResource IconButton}" Tag="skip-back-fill" Click="Prev_Click" ToolTip="{local:T 'Previous (P)'}"/>
+                        <ToggleButton x:Name="MiniPlay" Style="{StaticResource PlayButton}" Margin="10,0" Click="Play_Click" ToolTip="{local:T 'Play / pause'}"/>
+                        <Button Style="{StaticResource IconButton}" Tag="skip-forward-fill" Click="Next_Click" ToolTip="{local:T 'Next (N)'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button x:Name="MiniMute" Style="{StaticResource IconButton}" Tag="speaker-high" Click="Mute_Click"/>
-                        <Button Style="{StaticResource IconButton}" Tag="x" Margin="4,0,0,0" Click="Close_Click"/>
+                        <Button x:Name="MiniMute" Style="{StaticResource IconButton}" Tag="speaker-high" Click="Mute_Click" ToolTip="{local:T 'Mute (M)'}"/>
+                        <Button Style="{StaticResource IconButton}" Tag="x" Margin="4,0,0,0" Click="Close_Click" ToolTip="{local:T 'Close'}"/>
                     </StackPanel>
                 </Grid>
             </StackPanel>
@@ -335,7 +335,7 @@
                     <DockPanel Margin="0,0,0,12">
                         <Button DockPanel.Dock="Right" Content="{local:T 'Done'}" Style="{StaticResource PrimaryButton}" MinWidth="80" Click="CustomizeDone_Click"/>
                         <StackPanel>
-                            <TextBlock Text="{local:T 'Customize Player'}" FontSize="16" Foreground="{DynamicResource FgA0}"/>
+                            <TextBlock Text="{local:T 'Customize player'}" FontSize="16" Foreground="{DynamicResource FgA0}"/>
                             <TextBlock Text="{local:T 'Choose the buttons on the control bar.'}" FontSize="13" Foreground="{DynamicResource FgA3}" Margin="0,4,0,0"/>
                         </StackPanel>
                     </DockPanel>

@@ -25,7 +25,7 @@ public class Backdrop : Grid
 
     public Backdrop()
     {
-        Loaded += (_, _) => { Motion.AsleepChanged -= Wake; Motion.AsleepChanged += Wake; }; // a minimized window stops turning, and starts again when shown
+        Loaded += (_, _) => { Motion.AsleepChanged -= Wake; Motion.AsleepChanged += Wake; Wake(); }; // a minimized window stops turning, and starts again when shown
         Unloaded += (_, _) => Motion.AsleepChanged -= Wake;
         ClipToBounds = true;
         IsHitTestVisible = false;
@@ -108,7 +108,7 @@ public class Backdrop : Grid
         set
         {
             _want = value;
-            var on = value && Motion.Enabled && !Motion.Asleep;
+            var on = value && Motion.Enabled && !Motion.SleepsFor(this);
             if (on == _live) return;
             _live = on;
             Fit();

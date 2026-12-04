@@ -20,7 +20,7 @@ public static class Program
         { System.Windows.MessageBox.Show(e.Message, "Pylon portable profile"); return; }
         args = StartupOptions.Arguments;
         if (args is ["--export-strings", var template]) { L.ExportTemplate(template); return; } // a starting point for a new language
-        if (args is ["--add-to-music", var folder, .. var files]) // Explorer's "Add to Music": a copy per selected file, no window
+        if (args is ["--add-to-music", var folder, .. var files]) // Explorer's "Add to music": a copy per selected file, no window
         {
             try { Library.CopyToMusic(files, folder.EndsWith(':') ? folder + "\\" : folder); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { System.Windows.MessageBox.Show(e.Message, "Pylon"); }

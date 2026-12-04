@@ -17,7 +17,7 @@ public static class Accessibility
         {
             "PlayBtn" or "MiniPlay" => L.T("Play / pause"), "MuteBtn" or "MiniMute" => L.T("Mute"),
             "SidebarBtn" => L.T("Show / hide file browser"), "ListBtn" => L.T("Show / hide queue"),
-            "LyricsBtn" => L.T("Show Lyrics"), "MenuBtn" => L.T("Menu"), "MaxBtn" => L.T("Maximize"), _ => null,
+            "LyricsBtn" => L.T("Show lyrics"), "MenuBtn" => L.T("Menu"), "MaxBtn" => L.T("Maximize"), _ => null,
         };
         if (!string.IsNullOrWhiteSpace(name)) AutomationProperties.SetName(button, name);
     }));

@@ -193,7 +193,7 @@ public static class Library
         }
         else Save();
         Changed?.Invoke();
-        ShellRegistration.MusicMenu(); // Explorer's "Add to Music" follows the music folders (nothing to do when they're the same)
+        ShellRegistration.MusicMenu(); // Explorer's "Add to music" follows the music folders (nothing to do when they're the same)
     }
 
     // ───────── media helpers ─────────
@@ -282,7 +282,7 @@ public static class Library
         };
     }
 
-    /// <summary>One more start of this item (for "Most Played").</summary>
+    /// <summary>One more start of this item (for "Most played").</summary>
     public static void CountPlay(string path)
     {
         if (Data.History.GetValueOrDefault(path) is { } h) h.Plays++;
@@ -362,9 +362,9 @@ public static class Library
     /// </summary>
     public static void DisposeLater(Media media) => Task.Delay(2000).ContinueWith(_ => media.Dispose());
 
-    // ───────── "Add to Music" and finding music ─────────
+    // ───────── "Add to music" and finding music ─────────
 
-    /// <summary>Where "Add to Music" copies to: the library's music folders, else Windows' Music folder.</summary>
+    /// <summary>Where "Add to music" copies to: the library's music folders, else Windows' Music folder.</summary>
     public static List<string> MusicTargets() =>
         Data.MusicFolders.Count > 0 ? [.. Data.MusicFolders] : [Environment.GetFolderPath(Environment.SpecialFolder.MyMusic)];
 

@@ -36,7 +36,7 @@ public partial class MainWindow
             items.Add(Item(name, null, null, () => SecondFromTrack(video, index, name), check: _secondName == name));
         }
         items.Add(new System.Windows.Controls.Separator());
-        items.Add(Item("Choose File…", "file-duotone", null, () =>
+        items.Add(Item("Choose file…", "file-duotone", null, () =>
         {
             var ofd = new OpenFileDialog { Filter = L.T("Subtitles") + "|*.srt;*.vtt;*.ass;*.ssa", InitialDirectory = Path.GetDirectoryName(video) };
             if (ofd.ShowDialog(this) == true) SetSecondSubtitle(SubText.Load(ofd.FileName), Path.GetFileName(ofd.FileName));
@@ -128,7 +128,7 @@ public partial class MainWindow
         {
             if (!DialogWindow.OfferTool(this, "ffmpeg", "Second subtitle from the video",
                     "Taking a subtitle out of the video needs ffmpeg, a free open-source tool. Pylon can download it now (about 200 MB from github.com/BtbN/FFmpeg-Builds).")) return;
-            Osd(L.T("Downloading ffmpeg…"), 60);
+            Osd(L.T("Downloading FFmpeg…"), 60);
             var ffMeter = new Meter();
             if (!await Ffmpeg.InstallAsync(new Progress<double>(p => OsdProgress(L.F("ffmpeg {0}%", (int)(p * 100)), p, ffMeter, 60)))) { Osd(L.T("Couldn't download ffmpeg"), 3); return; }
         }
