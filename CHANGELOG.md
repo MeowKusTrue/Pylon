@@ -3,6 +3,24 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.3
+
+<!-- ru -->
+- Текст без слоговой синхронизации теперь тоже в стиле Spicy: заливка по словам, свечение, плавность.
+- Исправлено: текст с синхронизацией иногда не прокручивался.
+- Текущая строка заметнее: остальные сильнее затемнены и размыты. Слова больше не разрываются по слогам при переносе.
+- Вместо «Ищу текст…» — аккуратная анимация загрузки.
+- Окно «Только текст»: фон обложки на выбор (градиент, пятна, большая обложка), цвет текста «Цвет обложки», визуализация за текстом, перемешивание, повтор, время и громкость внизу; шапка не ломается в узком окне, «Поверх других окон» совпадает с пином.
+- При управлении Spotify и другими плеерами раскладка по центру, как в обычном плеере.
+
+<!-- en -->
+- Lyrics without syllable timing now use the Spicy style too: word-by-word fill, glow, smooth motion.
+- Fixed: synced lyrics sometimes stopped scrolling.
+- The current line stands out more: other lines are dimmer and more blurred. Words no longer break at syllables when wrapping.
+- A neat loading animation instead of "Looking for lyrics…".
+- Lyrics-only window: cover background styles (gradient, blobs, big cover), "Cover color" text, a visualizer behind the lyrics, shuffle, repeat, time and volume at the bottom; the header holds up in a narrow window, and "Keep window above other windows" matches the pin.
+- When controlling Spotify and other players, the layout is centred like the regular player.
+
 ## 2.3.2
 
 <!-- ru -->

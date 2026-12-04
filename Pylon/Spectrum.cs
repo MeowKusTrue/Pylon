@@ -221,11 +221,28 @@ public static class AudioTap
 
     static uint _target;
 
-    /// <summary>The process whose sound is captured, with its child processes (0: Pylon itself). Changing it restarts a running capture.</summary>
-    public static uint TargetPid
+    static readonly List<(object Owner, uint Pid)> Claims = new();
+
+    /// <summary>The process whose sound is captured, with its child processes (0: Pylon itself). The last claimer wins; changing the effective pid restarts a running capture.</summary>
+    public static void Claim(object owner, uint pid)
     {
-        get => _target;
-        set { if (_target == value) return; _target = value; if (_users > 0) Start(); }
+        Claims.RemoveAll(c => c.Owner == owner);
+        Claims.Add((owner, pid));
+        Apply();
+    }
+
+    public static void Release(object owner)
+    {
+        Claims.RemoveAll(c => c.Owner == owner);
+        Apply();
+    }
+
+    static void Apply()
+    {
+        var value = Claims.Count > 0 ? Claims[^1].Pid : 0;
+        if (_target == value) return;
+        _target = value;
+        if (_users > 0) Start();
     }
 
     static Thread? _thread;

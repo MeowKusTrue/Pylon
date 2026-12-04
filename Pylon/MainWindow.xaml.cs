@@ -1779,6 +1779,12 @@ public partial class MainWindow : Window
 
     public void ToggleMute() => SetMute(!_mp.Mute);
 
+    public void SetVolume(double v)
+    {
+        Volume.Value = Math.Clamp(v, 0, 1);
+        ApplyVolume();
+    }
+
     public void NudgeVolume(int sign)
     {
         Volume.Value = Math.Clamp(Volume.Value + sign * Settings.Num("audio.step") / MaxVolume, 0, 1);

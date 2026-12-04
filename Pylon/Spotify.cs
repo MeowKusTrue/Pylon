@@ -267,10 +267,24 @@ public sealed class LyricsOnlyWindow : Window
     readonly Border _bigArt = new() { CornerRadius = new CornerRadius(14), Background = new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)), HorizontalAlignment = HorizontalAlignment.Center, Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 10, Direction = 270, Opacity = 0.55 } };
     readonly TextBlock _stageLine = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
     readonly DockPanel _side = new() { Margin = new Thickness(20, 16, 20, 8) };
-    readonly StackPanel _stage = new() { Margin = new Thickness(24, 28, 24, 8) };
+    readonly StackPanel _stage = new() { Margin = new Thickness(24, 52, 24, 8) };
     readonly StackPanel _controls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 16) };
     readonly System.Windows.Shapes.Rectangle _progFill = new() { HorizontalAlignment = HorizontalAlignment.Left, Fill = Brushes.White, RadiusX = 1.5, RadiusY = 1.5 };
-    readonly Grid _prog = new() { Height = 3, Margin = new Thickness(24, 0, 24, 12) };
+    readonly Grid _prog = new() { Height = 3, Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly SceneView _viz = new() { Opacity = SceneView.Brightness };
+    readonly SceneView _blobs = new() { ForceStyle = "Liquid", MaxFps = 30, Opacity = 0.9 };
+    readonly System.Windows.Shapes.Rectangle _grad = new() { IsHitTestVisible = false };
+    readonly TextBlock _elapsed = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, MinWidth = 36 };
+    readonly TextBlock _total = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Right, MinWidth = 36 };
+    readonly ToggleButton _shuffle, _repeat, _mute;
+    readonly VolumeBar _vol = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly StackPanel _volBox = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 16) };
+    Color _c1, _c2;
+    string? _proc;
+    bool _spotify, _tapped;
+    uint _pid;
+    long _audioAt, _ctlAt;
+    double _muteWas;
     readonly Grid _strip = new() { Height = 130, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0, IsHitTestVisible = false, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(153, 0, 0, 0), 90) };
     readonly Border _root = new();
     Popup? _menu;
@@ -302,8 +316,10 @@ public sealed class LyricsOnlyWindow : Window
         }
     }
     static double Tint => Settings.Str("lyricswin.tint") is { Length: > 0 } ? Math.Clamp(Settings.Num("lyricswin.tint"), 0, 0.6) : 0.25;
-    static string TextMode => Settings.Str("lyricswin.textcolor") is var m && m is "light" or "dark" ? m : "auto";
-    static string Look => Settings.Str("lyricswin.look") is var l && l is "live" or "stage" ? l : "spicy";
+    static string TextMode => Settings.Str("lyricswin.textcolor") is var m && m is "light" or "dark" or "cover" ? m : "auto";
+    static bool AutoInk => TextMode is "auto" or "cover";
+    static string CoverStyle => Settings.Str("lyricswin.coverstyle") is var s && s is "gradient" or "blobs" or "cover" ? s : Settings.Str("lyricswin.look") switch { "live" => "blobs", "stage" => "cover", _ => "gradient" };
+    bool Blobs => _bg == "cover" && CoverStyle == "blobs";
     static string Source => Settings.Str("lyricswin.source") is { Length: > 0 } s ? s : "auto";
     double Offset => _key != null ? Library.Data.LyricOffsets.GetValueOrDefault(_key) : 0;
     double Now => _position + (_playing ? (DateTime.UtcNow - _at).TotalSeconds * _rate : 0);
@@ -316,7 +332,9 @@ public sealed class LyricsOnlyWindow : Window
         Title = L.T("Lyrics only");
         Width = 560;
         Height = 760;
-        var b = Settings.Str("lyricswin.bounds").Split(',').Select(x => double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
+        MinWidth = 380;
+        MinHeight = 300;
+        var b =Settings.Str("lyricswin.bounds").Split(',').Select(x => double.TryParse(x, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
         if (b.Length == 5 && !b.Any(double.IsNaN) && Rect.Intersect(new Rect(b[0], b[1], b[2], b[3]), new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight)) is { Width: >= 50, Height: >= 50 })
         {
             (WindowStartupLocation, Left, Top, Width, Height) = (WindowStartupLocation.Manual, b[0], b[1], b[2], b[3]);
@@ -340,10 +358,62 @@ public sealed class LyricsOnlyWindow : Window
         _source.SetResourceReference(StyleProperty, "SecondaryButton");
         foreach (var (k, a) in new[] { ("FgA0", 245), ("FgA1", 204), ("FgA2", 179), ("FgA3", 128) }) _source.Resources[k] = new SolidColorBrush(Color.FromArgb((byte)a, 255, 255, 255));
         _source.Click += (_, _) => _ = ShowMenu(true, _tools);
-        var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Margin = new Thickness(0, 0, 14, 0) };
+        var art = new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = _cover, Width = 56, Height = 56, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 14, 0) };
         DockPanel.SetDock(art, Dock.Left);
         _pin = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "push-pin", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Keep window above other windows"), IsChecked = Topmost, VerticalAlignment = VerticalAlignment.Center };
-        _pin.Click += (_, _) => { Topmost = _pin.IsChecked == true; Settings.Set("lyricswin.ontop", Topmost); };
+        _pin.Click += (_, _) => SetTop(_pin.IsChecked == true);
+        Activated += (_, _) => _pin.IsChecked = Topmost;
+        ToggleButton Tog(string glyph, string tip, Action click)
+        {
+            var b = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            b.Click += (_, _) => click();
+            return b;
+        }
+        _shuffle = Tog("shuffle", "Shuffle", () =>
+        {
+            if (_own) Settings.Set("playback.shuffle", !Settings.Bool("playback.shuffle"));
+            else
+            {
+                _ctlAt = Environment.TickCount64;
+                try { _ = _session?.TryChangeShuffleActiveAsync(_shuffle!.IsChecked == true); } catch (Exception) { }
+            }
+        });
+        _repeat = Tog("repeat", "Repeat", () =>
+        {
+            if (_own) Settings.Set("playback.repeat", Settings.Str("playback.repeat") switch { "All" => "One", "One" => "Off", _ => "All" });
+            else
+            {
+                _ctlAt = Environment.TickCount64;
+                try { _ = _session?.TryChangeAutoRepeatModeAsync(_repeat!.IsChecked == true ? Windows.Media.MediaPlaybackAutoRepeatMode.List : Windows.Media.MediaPlaybackAutoRepeatMode.None); } catch (Exception) { }
+                return;
+            }
+            UpdateControls();
+        });
+        _mute = Tog("speaker-high", "Mute", () =>
+        {
+            if (_own) { _main.ToggleMute(); return; }
+            if (_proc is not { } app) { _mute!.IsChecked = _mute.IsChecked != true; return; }
+            var muted = _mute!.IsChecked == true;
+            if (_spotify)
+            {
+                if (muted) _muteWas = _vol.Value;
+                var to = muted ? 0 : _muteWas > 0.01 ? _muteWas : 0.5;
+                _vol.Value = to;
+                SpotifyVolume.Set(to, () => OtherAudio.Set(app, null, muted));
+            }
+            else OtherAudio.Set(app, null, muted);
+            _vol.Muted = muted;
+            _mute.Tag = muted ? "speaker-x" : "speaker-high";
+        });
+        _vol.Changed += v =>
+        {
+            if (_own) _main.SetVolume(v);
+            else if (_proc is { } app)
+            {
+                if (_spotify) SpotifyVolume.Set(v, () => OtherAudio.Set(app, (float)v, null));
+                else OtherAudio.Set(app, (float)v, null);
+            }
+        };
         Button Small(string glyph, string tip, Action click)
         {
             var b = new Button { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
@@ -366,10 +436,9 @@ public sealed class LyricsOnlyWindow : Window
         foreach (var row in new[] { _tools, _winBtns })
             for (var i = 0; i < row.Children.Count; i++) ((FrameworkElement)row.Children[i]).Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(_tools, true);
-        _side.Margin = new Thickness(20, 16, 310, 8);
+        _side.Margin = new Thickness(20, 16, 240, 8);
+        _tools.SizeChanged += (_, _) => _side.Margin = new Thickness(20, 16, _tools.ActualWidth + 32, 8);
         _side.VerticalAlignment = _stage.VerticalAlignment = VerticalAlignment.Top;
-        _side.SizeChanged += (_, _) => UpdateInset();
-        _stage.SizeChanged += (_, _) => UpdateInset();
         _side.Children.Add(art);
         _side.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _title, _artist } });
         _bigArt.Child = new Border { CornerRadius = new CornerRadius(14), ClipToBounds = true, Child = _bigCover };
@@ -378,12 +447,19 @@ public sealed class LyricsOnlyWindow : Window
         _controls.Children.Add(Round("skip-back-fill", 38, () => Skip(false)));
         _controls.Children.Add(_play = Round("play-fill", 46, TogglePlay));
         _controls.Children.Add(Round("skip-forward-fill", 38, () => Skip(true)));
+        _controls.Children.Insert(0, _shuffle);
+        _controls.Children.Add(_repeat);
         _layer.Children.Add(_back);
+        _layer.Children.Add(_grad);
+        _layer.Children.Add(_blobs);
         _layer.Children.Add(_shade);
         _layer.Visibility = _bg == "cover" ? Visibility.Visible : Visibility.Collapsed;
         _tint.Visibility = _bg == "cover" ? Visibility.Collapsed : Visibility.Visible;
         _tint.Opacity = Tint;
-        var ui = new Grid();
+        var ui = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() } };
+        Grid.SetRow(_lyrics, 1);
+        _lyrics.ClipToBounds = true;
+        _lyrics.OpacityMask = new LinearGradientBrush(new GradientStopCollection { new(Colors.Transparent, 0), new(Colors.Black, 1) }, new Point(0, 0), new Point(0, 24)) { MappingMode = BrushMappingMode.Absolute };
         ui.Children.Add(_lyrics);
         ui.Children.Add(_side);
         ui.Children.Add(_stage);
@@ -391,8 +467,15 @@ public sealed class LyricsOnlyWindow : Window
         _strip.Resources["Hover"] = White(36);
         _prog.Children.Add(new System.Windows.Shapes.Rectangle { Fill = White(70), RadiusX = 1.5, RadiusY = 1.5 });
         _prog.Children.Add(_progFill);
-        _strip.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { _prog, _controls } });
-        _root.Child = new Grid { Children = { _layer, _tint, ui, _strip, _tools } };
+        _elapsed.SetResourceReference(TextBlock.ForegroundProperty, "FgA2");
+        _total.SetResourceReference(TextBlock.ForegroundProperty, "FgA2");
+        Grid.SetColumn(_prog, 1);
+        Grid.SetColumn(_total, 2);
+        var times = new Grid { Margin = new Thickness(24, 0, 24, 12), ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { _elapsed, _prog, _total } };
+        _volBox.Children.Add(_mute);
+        _volBox.Children.Add(_vol);
+        _strip.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { times, new Grid { Children = { _controls, _volBox } } } });
+        _root.Child = new Grid { Children = { _layer, _tint, _viz, ui, _strip, _tools } };
         _root.SizeChanged += (_, _) => UpdateClip();
         StateChanged += (_, _) => UpdateClip();
         Content = _root;
@@ -401,7 +484,12 @@ public sealed class LyricsOnlyWindow : Window
         SetInk(WantDark, false);
         _sample = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => Sample(), Dispatcher);
         StateChanged += (_, _) => Motion.Poke();
-        SizeChanged += (_, _) => _bigArt.Width = _bigArt.Height = Math.Clamp(ActualHeight * 0.24, 110, 260);
+        SizeChanged += (_, _) =>
+        {
+            _bigArt.Width = _bigArt.Height = Math.Max(60, Math.Min(ActualWidth * 0.45, ActualHeight * 0.35));
+            _source.Visibility = ActualWidth < 520 ? Visibility.Collapsed : Visibility.Visible;
+        };
+        Settings.Changed += OnSetting;
         _lyrics.Clock = () => _own ? _main.LyricsClock() : Now + Offset;
         PreviewKeyDown += (_, e) =>
         {
@@ -429,7 +517,14 @@ public sealed class LyricsOnlyWindow : Window
             var max = (_full ? _before : WindowState) == WindowState.Maximized ? 1 : 0;
             if (!r.IsEmpty) Settings.Set("lyricswin.bounds", FormattableString.Invariant($"{r.Left},{r.Top},{r.Width},{r.Height},{max}"));
         };
-        Closed += (_, _) => { _poll.Stop(); _hover.Stop(); _sample.Stop(); Hook(null); owner.Closed -= close; };
+        Closed += (_, _) =>
+        {
+            _poll.Stop(); _hover.Stop(); _sample.Stop(); Hook(null); owner.Closed -= close;
+            Settings.Changed -= OnSetting;
+            _viz.Detach();
+            _blobs.Detach();
+            if (_tapped) AudioTap.Release(this);
+        };
         SourceInitialized += (_, _) =>
         {
             _hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
@@ -466,13 +561,16 @@ public sealed class LyricsOnlyWindow : Window
 
     Color Ink => _dark ? Color.FromArgb(245, 16, 16, 16) : Color.FromArgb(245, 255, 255, 255);
 
-    bool WantDark => _bg != "cover" && (TextMode == "auto" ? _dark : TextMode == "dark");
+    bool WantDark => _bg != "cover" && (AutoInk ? _dark : TextMode == "dark");
+
+    void ApplyAccent() => _lyrics.Accent = TextMode == "cover" && _c1 != default ? LyricsView.Readable(_c1, !_dark) : null;
 
     /// <summary>Light or dark text: the brushes the window's texts use glide to the new colour, the lyrics fade out, are built again and fade in.</summary>
     void SetInk(bool dark, bool animate)
     {
         var first = !IsLoaded && !animate;
         _dark = dark;
+        ApplyAccent();
         var rgb = dark ? (byte)16 : (byte)255;
         var names = new[] { ("FgA0", 245), ("FgA1", 204), ("FgA2", 179), ("FgA3", 128), ("Hover", 36) };
         foreach (var (name, a) in names)
@@ -499,7 +597,7 @@ public sealed class LyricsOnlyWindow : Window
     /// <summary>Text colour setting changed (or the background did): auto asks the screen behind, light and dark are fixed.</summary>
     void ApplyInk()
     {
-        if (_bg != "cover" && TextMode == "auto") Sample();
+        if (_bg != "cover" && AutoInk) { ApplyAccent(); Sample(); }
         else { Sample(); SetInk(WantDark, true); }
     }
 
@@ -525,7 +623,7 @@ public sealed class LyricsOnlyWindow : Window
     void Sample()
     {
         if (_hwnd == IntPtr.Zero || _sampling) return;
-        if (_bg == "cover" || TextMode != "auto" || WindowState == WindowState.Minimized || !IsVisible) return;
+        if (_bg == "cover" || !AutoInk || WindowState == WindowState.Minimized || !IsVisible) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         var (w, h) = ((int)(ActualWidth * dpi.DpiScaleX), (int)(ActualHeight * dpi.DpiScaleY));
         if (w < 8 || h < 8 || !SetWindowDisplayAffinity(_hwnd, 0x11)) return;
@@ -538,7 +636,7 @@ public sealed class LyricsOnlyWindow : Window
             {
                 _sampling = false;
                 if (_hwnd != IntPtr.Zero) SetWindowDisplayAffinity(_hwnd, 0);
-                if (!t.IsCompletedSuccessfully || t.Result is not { } sum || !IsLoaded || _bg == "cover" || TextMode != "auto") return;
+                if (!t.IsCompletedSuccessfully || t.Result is not { } sum || !IsLoaded || _bg == "cover" || !AutoInk) return;
                 var lum = sum / 1024 / 255 * (1 - tint);
                 if (!_dark && lum > 0.55) SetInk(true, true);
                 else if (_dark && lum < 0.45) SetInk(false, true);
@@ -589,24 +687,100 @@ public sealed class LyricsOnlyWindow : Window
 
     void ApplyLook()
     {
-        var look = Look;
-        _back.Live = look == "live" && _bg == "cover";
-        _shade.Fill = new LinearGradientBrush(Color.FromArgb((byte)(look == "live" ? 0x60 : 0x78), 0, 0, 0), Color.FromArgb((byte)(look == "live" ? 0xA8 : 0xC8), 0, 0, 0), 90);
-        _side.Visibility = look == "stage" ? Visibility.Collapsed : Visibility.Visible;
-        _stage.Visibility = look == "stage" ? Visibility.Visible : Visibility.Collapsed;
-        _lyrics.Center = look == "stage";
-        UpdateInset();
+        var big = _bg == "cover" && CoverStyle == "cover";
+        _back.Visibility = _shade.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
+        _grad.Visibility = big ? Visibility.Collapsed : Visibility.Visible;
+        _blobs.Visibility = Blobs ? Visibility.Visible : Visibility.Collapsed;
+        _shade.Fill = new LinearGradientBrush(Color.FromArgb(0x78, 0, 0, 0), Color.FromArgb(0xC8, 0, 0, 0), 90);
+        _side.Visibility = big ? Visibility.Collapsed : Visibility.Visible;
+        _stage.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
+        _lyrics.Center = big;
     }
 
-    // the header (or the stage's cover) floats over the lyrics: they start below it and fade out under it
-    void UpdateInset()
+    static Color Dim(Color c, double k) => Color.FromRgb((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
+
+    void SetTop(bool on)
     {
-        var box = Look == "stage" ? (FrameworkElement)_stage : _side;
-        var h = box.Visibility == Visibility.Visible ? box.ActualHeight + box.Margin.Top + box.Margin.Bottom : 0;
-        if (Math.Abs(_lyrics.Inset - h) < 0.5) return;
-        _lyrics.Inset = h;
-        var end = h + 24;
-        _lyrics.OpacityMask = h <= 0 ? null : new LinearGradientBrush(new GradientStopCollection { new(Colors.Transparent, 0), new(Colors.Transparent, h * 0.4 / end), new(Colors.Black, 1) }, new Point(0, 0), new Point(0, end)) { MappingMode = BrushMappingMode.Absolute };
+        Topmost = on;
+        _pin.IsChecked = on;
+        Settings.Set("lyricswin.ontop", on);
+    }
+
+    void OnSetting(string key)
+    {
+        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _viz.Restyle();
+        if (key == "ui.sceneopacity") _viz.Opacity = SceneView.Brightness;
+    }
+
+    void SyncAudio()
+    {
+        if (_own || Environment.TickCount64 - _audioAt < 2000) return;
+        _audioAt = Environment.TickCount64;
+        string? aumid = null;
+        try { aumid = _session?.SourceAppUserModelId; } catch (System.Runtime.InteropServices.COMException) { }
+        var guess = aumid == null ? null : RemoteView.ProcessOf(aumid);
+        var audio = OtherAudio.Apps();
+        _proc = guess == null ? null : audio.Keys.FirstOrDefault(a => RemoteView.Same(a, guess));
+        _spotify = guess == "Spotify";
+        _pid = _proc != null && Settings.Bool("lyricswin.viz") ? OtherAudio.RootPid(_proc) : 0;
+        if (_proc != null && !(_spotify && SpotifyVolume.Recent)) _ = ShowRemoteVolume(audio[_proc]);
+    }
+
+    async Task ShowRemoteVolume((float Volume, bool Muted) a)
+    {
+        var s = _spotify ? await SpotifyVolume.ReadAsync() : null;
+        ShowVolume(s ?? a.Volume, s is { } x ? x < 0.005 : a.Muted);
+    }
+
+    void ShowVolume(double volume, bool muted)
+    {
+        if (!_vol.IsMouseCaptured) _vol.Value = volume;
+        _vol.Muted = muted;
+        _mute.IsChecked = muted;
+        _mute.Tag = muted ? "speaker-x" : "speaker-high";
+    }
+
+    void SyncViz(bool minimized)
+    {
+        var on = Settings.Bool("lyricswin.viz") && !minimized && IsVisible;
+        if (on) SyncAudio();
+        var tap = on && (_own || _pid != 0);
+        var play = _own ? _main.PlaysNow : _playing;
+        _viz.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        _viz.ForceStyle = SceneView.On ? null : "Bio";
+        _viz.Active = tap && play;
+        _viz.Idle = on && !(tap && play);
+        if (tap) { AudioTap.Claim(this, _own ? 0u : _pid); _tapped = true; }
+        else if (_tapped) { AudioTap.Release(this); _tapped = false; }
+    }
+
+    void UpdateControls()
+    {
+        static Visibility V(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        GlobalSystemMediaTransportControlsSessionPlaybackInfo? info = null;
+        if (!_own) try { info = _session?.GetPlaybackInfo(); } catch (System.Runtime.InteropServices.COMException) { }
+        if (_own)
+        {
+            var repeat = Settings.Str("playback.repeat");
+            _shuffle.IsChecked = Settings.Bool("playback.shuffle");
+            _repeat.IsChecked = repeat is "All" or "One";
+            _repeat.Tag = repeat == "One" ? "repeat-once" : "repeat";
+            if (!_vol.IsMouseCaptured) ShowVolume(_main.Volume.Value, _main.Volume.Muted);
+        }
+        else
+        {
+            if (Environment.TickCount64 - _ctlAt > 1500)
+            {
+                var mode = info?.AutoRepeatMode;
+                _shuffle.IsChecked = info?.IsShuffleActive == true;
+                _repeat.IsChecked = mode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
+                _repeat.Tag = mode == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "repeat-once" : "repeat";
+            }
+            SyncAudio();
+        }
+        _shuffle.Visibility = V(_own || info?.Controls.IsShuffleEnabled == true);
+        _repeat.Visibility = V(_own || info?.Controls.IsRepeatEnabled == true);
+        _volBox.Visibility = V((_own || _proc != null) && ActualWidth >= 560);
     }
 
     void Skip(bool next)
@@ -626,7 +800,12 @@ public sealed class LyricsOnlyWindow : Window
     {
         var f = 0.0;
         var ok = _own;
-        if (_own) f = _main.Seek.Value;
+        if (_own)
+        {
+            f = _main.Seek.Value;
+            _elapsed.Text = Short(_main.TimeText.Text);
+            _total.Text = Short(_main.DurationText.Text);
+        }
         else
         {
             try
@@ -634,22 +813,34 @@ public sealed class LyricsOnlyWindow : Window
                 var t = _session?.GetTimelineProperties();
                 var d = t == null ? 0 : (t.EndTime - t.StartTime).TotalSeconds;
                 if (d > 0) (f, ok) = (Now / d, true);
+                if (ok) (_elapsed.Text, _total.Text) = (Clock(Math.Min(Now, d)), Clock(d));
             }
             catch (System.Runtime.InteropServices.COMException) { }
         }
-        _prog.Visibility = ok ? Visibility.Visible : Visibility.Hidden;
+        _elapsed.Visibility = _total.Visibility = _prog.Visibility = ok ? Visibility.Visible : Visibility.Hidden;
         _progFill.Width = Math.Clamp(double.IsNaN(f) ? 0 : f, 0, 1) * _prog.ActualWidth;
+    }
+
+    static string Short(string s) => s.StartsWith("00:") ? s[3..] : s.StartsWith("-00:") ? "-" + s[4..] : s;
+
+    static string Clock(double s)
+    {
+        var t = TimeSpan.FromSeconds(Math.Max(0, s));
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{t.Minutes}:{t.Seconds:00}";
     }
 
     void HoverTick()
     {
-        if (WindowState == WindowState.Minimized) return;
+        var minimized = WindowState == WindowState.Minimized;
+        _blobs.Idle = Blobs && !minimized;
+        SyncViz(minimized);
+        if (minimized) return;
         var p = Mouse.GetPosition(this);
         var over = p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y < ActualHeight;
         var near = over && (p.Y > ActualHeight * 0.7 || _strip.IsMouseOver);
         Fade(_strip, near);
         Fade(_winBtns, over);
-        if (near) UpdateProgress();
+        if (near) { UpdateProgress(); UpdateControls(); }
         var tag = (_own ? _main.PlaysNow : _playing) ? "pause-fill" : "play-fill";
         if ((string)_play.Tag != tag) _play.Tag = tag;
     }
@@ -743,7 +934,7 @@ public sealed class LyricsOnlyWindow : Window
         if (_bg == "cover")
         {
             Label("Look");
-            panel.Children.Add(Segments(new UniformGrid { Rows = 1 }, [(L.T("Spicy"), "spicy"), (L.T("Live"), "live"), (L.T("Stage"), "stage")], Look, v => { Settings.Set("lyricswin.look", v); ApplyLook(); }));
+            panel.Children.Add(Segments(new UniformGrid { Rows = 1 }, [(L.T("Gradient"), "gradient"), (L.T("Blobs"), "blobs"), (L.T("Cover"), "cover")], CoverStyle, v => { Settings.Set("lyricswin.coverstyle", v); ApplyLook(); }));
         }
         else
         {
@@ -752,18 +943,25 @@ public sealed class LyricsOnlyWindow : Window
             tint.ValueChanged += (_, e) => _tint.Opacity = e.NewValue / 100;
             popup.Closed += (_, _) => Settings.Set("lyricswin.tint", _tint.Opacity);
             panel.Children.Add(tint);
+        }
 
-            Head("Text color");
-            var settingInk = false;
-            var manual = new UniformGrid { Rows = 1, Margin = new Thickness(0, 6, 0, 0), Visibility = TextMode == "auto" ? Visibility.Collapsed : Visibility.Visible };
-            var auto = new CheckBox { Style = St("ToggleSwitch"), IsChecked = TextMode == "auto" };
+        Head("Text color");
+        var settingInk = false;
+        CheckBox? auto = null;
+        UniformGrid? manual = null;
+        var coverInk = new CheckBox { Style = St("ToggleSwitch"), IsChecked = TextMode == "cover" };
+        if (_bg != "cover")
+        {
+            manual = new UniformGrid { Rows = 1, Margin = new Thickness(0, 6, 0, 0), Visibility = AutoInk ? Visibility.Collapsed : Visibility.Visible };
+            auto = new CheckBox { Style = St("ToggleSwitch"), IsChecked = AutoInk };
             auto.Click += (_, _) =>
             {
-                var on = auto.IsChecked == true;
-                Settings.Set("lyricswin.textcolor", on ? "auto" : _dark ? "dark" : "light");
-                manual.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+                var on = auto!.IsChecked == true;
+                Settings.Set("lyricswin.textcolor", on ? coverInk.IsChecked == true ? "cover" : "auto" : _dark ? "dark" : "light");
+                manual!.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
                 if (!on)
                 {
+                    coverInk.IsChecked = false;
                     settingInk = true;
                     foreach (RadioButton rb in manual.Children) rb.IsChecked = (string)rb.Tag == (_dark ? "dark" : "light");
                     settingInk = false;
@@ -774,6 +972,14 @@ public sealed class LyricsOnlyWindow : Window
             Segments(manual, [(L.T("Light text"), "light"), (L.T("Dark text"), "dark")], _dark ? "dark" : "light", v => { if (settingInk) return; Settings.Set("lyricswin.textcolor", v); ApplyInk(); });
             panel.Children.Add(manual);
         }
+        coverInk.Click += (_, _) =>
+        {
+            var on = coverInk.IsChecked == true;
+            Settings.Set("lyricswin.textcolor", on ? "cover" : "auto");
+            if (on && auto != null) { auto.IsChecked = true; manual!.Visibility = Visibility.Collapsed; }
+            ApplyInk();
+        };
+        Row("Cover color", coverInk);
 
         Head("Lyrics text");
         LyricsTools.AddRows(panel);
@@ -785,8 +991,13 @@ public sealed class LyricsOnlyWindow : Window
         src.SelectionChanged += (_, _) => { if (src.SelectedItem is ComboBoxItem { Tag: string v } && v != Source) { Settings.Set("lyricswin.source", v); _ = Refresh(); } };
         panel.Children.Add(src);
 
+        Head("Visualization");
+        var viz = new CheckBox { Style = St("ToggleSwitch"), IsChecked = Settings.Bool("lyricswin.viz") };
+        viz.Click += (_, _) => Settings.Set("lyricswin.viz", viz.IsChecked == true);
+        Row("Visualizer behind the lyrics", viz);
+
         var top = new CheckBox { Style = St("ToggleSwitch"), IsChecked = Topmost };
-        top.Click += (_, _) => { Topmost = top.IsChecked == true; _pin.IsChecked = Topmost; Settings.Set("lyricswin.ontop", Topmost); };
+        top.Click += (_, _) => SetTop(top.IsChecked == true);
         Head("Window");
         Row("Keep window above other windows", top);
         var full = new Button { Style = St("FlatButton"), Content = L.T("Fullscreen") + "  ·  F11", Padding = new Thickness(8, 8, 8, 8), HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
@@ -795,6 +1006,7 @@ public sealed class LyricsOnlyWindow : Window
 
         popup.Opened += (_, _) =>
         {
+            top.IsChecked = _pin.IsChecked = Topmost;
             if (Motion.ByPointer) Motion.Pop(card, dy: -6, scale: 0.97, origin: new Point(0, 0));
             if (toSource) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => src.BringIntoView()));
         };
@@ -817,7 +1029,13 @@ public sealed class LyricsOnlyWindow : Window
         if (_cover.Source == cover) return;
         _cover.Source = _bigCover.Source = cover;
         if (_bg == "cover") _back.SetImage(cover);
+        var accent = (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
+        (_c1, _c2) = cover is BitmapSource bmp ? SceneView.Palette(bmp, accent) : (accent, accent);
+        ApplyAccent();
         _lyrics.SetCover(cover as BitmapSource);
+        _grad.Fill = new LinearGradientBrush(new GradientStopCollection { new(Dim(_c1, 0.65), 0), new(Dim(_c2, 0.28), 0.6), new(Dim(_c2, 0.08), 1) }, 90);
+        _blobs.SetCover(cover as BitmapSource);
+        _viz.SetCover(cover as BitmapSource);
     }
 
     async Task Refresh()

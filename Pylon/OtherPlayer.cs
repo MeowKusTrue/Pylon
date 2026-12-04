@@ -438,7 +438,7 @@ public sealed class RemoteView : Grid
         };
         _volRow.Children.Add(_volMute);
         _volRow.Children.Add(_vol);
-        var left = _left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 360, Children = { _art, _app, _title, _artist, _seek, times, buttons, _volRow } };
+        var left = _left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Width = 360, Children = { _art, _app, _title, _artist, _seek, times, buttons, _volRow } };
 
         _lyricsTab = Tab("Lyrics", () => Show(_lyrics));
         _queueTab = Tab("Queue", () => Show(_queueScroll));
@@ -472,9 +472,10 @@ public sealed class RemoteView : Grid
         right.Children.Add(tabs);
         right.Children.Add(new Grid { Children = { _lyrics, _queueScroll, _mixerScroll } });
 
-        var layout = _layout = new Grid { Margin = new Thickness(40, 56, 40, 28), ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) } } };
+        var layout = _layout = new Grid { Margin = new Thickness(40, 56, 40, 28), ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(1.5, GridUnitType.Star) } } };
+        layout.SizeChanged += (_, _) => left.Width = Math.Clamp(layout.ActualWidth * 0.4 - 40, Math.Min(240, layout.ActualWidth * 0.4), 360);
         Grid.SetColumn(right, 1);
-        right.Margin = new Thickness(56, 0, 0, 0);
+        right.Margin = new Thickness(40, 0, 0, 0);
         layout.Children.Add(left);
         layout.Children.Add(right);
         Children.Add(layout);
@@ -637,18 +638,18 @@ public sealed class RemoteView : Grid
         var scene = live && SceneView.On;
         _viz.Visibility = Spectrum.On ? Visibility.Visible : Visibility.Collapsed;
         _layout.Margin = new Thickness(40, 56, 40, Spectrum.On ? 92 : 28);
-        if (bars || scene) AudioTap.TargetPid = OtherAudio.RootPid(app!); // before Active: the capture starts on the right process at once
+        if (bars || scene) AudioTap.Claim(this, OtherAudio.RootPid(app!)); // before Active: the capture starts on the right process at once
         _viz.Active = bars && _playing;
         _viz.Idle = bars && !_playing;
         _scene.Active = scene && _playing;
         _scene.Idle = scene && !_playing;
-        if (!bars && !scene) AudioTap.TargetPid = 0;
+        if (!bars && !scene) AudioTap.Release(this);
     }
 
     void StopViz()
     {
         _viz.Active = _viz.Idle = _scene.Active = _scene.Idle = false;
-        AudioTap.TargetPid = 0;
+        AudioTap.Release(this);
     }
 
     void OnSetting(string key)
@@ -891,6 +892,8 @@ public sealed class RemoteView : Grid
     {
         _left.Visibility = _lyricsTab.Visibility = _queueTab.Visibility = HasSession ? Visibility.Visible : Visibility.Collapsed;
         _empty.Visibility = HasSession ? Visibility.Collapsed : Visibility.Visible;
+        _layout.ColumnDefinitions[0].Width = HasSession ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        ((FrameworkElement)_layout.Children[1]).Margin = new Thickness(HasSession ? 40 : 0, 0, 0, 0);
         if (!HasSession && !_mixerScroll.IsHitTestVisible) { _autoMixer = true; Show(_mixerScroll); }
         else if (HasSession && _autoMixer) { _autoMixer = false; Show(_lyrics); }
     }

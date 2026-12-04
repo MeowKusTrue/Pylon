@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -68,12 +69,12 @@ public class LyricsView : Grid
 
     // goals over a word's progress (0 = not sung, 1 = sung); lifts are in font sizes
     static readonly Func<double, double>
-        CScale = Curve((0, 0.95), (0.7, 1.0505), (1, 1)), CLift = Curve((0, 0.01), (0.9, -1 / 60.0), (1, 0)), CGlow = Curve((0, 0), (0.15, 1), (0.6, 1), (1, 0)),
+        CScale = Curve((0, 1), (0.7, 1.0505), (1, 1)), CLift = Curve((0, 0.01), (0.9, -1 / 60.0), (1, 0)), CGlow = Curve((0, 0), (0.15, 1), (0.6, 1), (1, 0)),
         LScale = Curve((0, 0.95), (0.7, 1.175), (1, 1)), LLift = Curve((0, 0.01), (0.9, -1 / 56.0), (1, 0)),
         DScale = Curve((0, 0.75), (0.7, 1.05), (1, 1)), DLift = Curve((0, 0), (0.9, -0.12), (1, 0)), DGlow = Curve((0, 0), (0.6, 1), (1, 1)), DOp = Curve((0, 0.35), (0.6, 1), (1, 1)),
         JScale = Curve((0, 1), (0.15, 1.1), (0.6, 1.02), (1, 1)), JLift = Curve((0, 0), (0.15, -0.14), (0.6, -0.03), (1, 0));
 
-    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.25, Look = 0.3, Lead = 0.1, Spread = 0.035;
+    const double LetterMin = 1, LetterEarly = 0.25, GapDots = 3, DotPad = 0.55, DotHide = 0.5, BlurStep = 1.6, Look = 0.3, Lead = 0.1, Spread = 0.035;
     const double Sung = 0.85, Unsung = 0.5, BgSung = 0.6, BgUnsung = 0.3; // fill alphas
 
     readonly StackPanel _stack = new();
@@ -88,7 +89,8 @@ public class LyricsView : Grid
     internal bool DebugHooked => _hooked;
     double _lastFrame, _ls = 34;
     DateTime _manualUntil;
-    Color _fg = Colors.White;
+    Color _fg = Colors.White, _glow = Colors.White;
+    bool _glowOk = true;
     Color _tone = Colors.White, _edgeTone = Colors.Orange; // the sung color (the text's, or the cover's made readable); Bloom's rim and glows
     FontFamily? _font;
     BitmapSource? _cover;
@@ -107,6 +109,9 @@ public class LyricsView : Grid
 
     /// <summary>Forces the text colour (the host sits on a light or see-through background); null = the theme's.</summary>
     public Color? Fg;
+
+    Color? _accent;
+    public Color? Accent { get => _accent; set { if (_accent == value) return; _accent = value; Restyle(); } }
 
     double _inset;
     /// <summary>Space at the top that something floats over (a header): lines are centred below it.</summary>
@@ -128,6 +133,7 @@ public class LyricsView : Grid
         canvas.Children.Add(_stack);
         Children.Add(canvas);
         Children.Add(_message);
+        Children.Add(LoadingPanel());
         Children.Add(Scrollbar());
         _message.SetResourceReference(TextBlock.ForegroundProperty, "FgA3");
         IsVisibleChanged += (_, _) => Hook();
@@ -158,6 +164,22 @@ public class LyricsView : Grid
     }
 
     readonly DispatcherTimer _refit = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
+    readonly StackPanel _loading = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Width = 260, Visibility = Visibility.Collapsed };
+    readonly TextBlock _loadingText = new() { FontSize = 13, Margin = new Thickness(2, 14, 0, 0) };
+    readonly TranslateTransform _shine = new(-1, 0);
+    readonly GradientStop _shDim0 = new(Colors.Transparent, 0.3), _shLit = new(Colors.Transparent, 0.5), _shDim1 = new(Colors.Transparent, 0.7);
+    bool _shining;
+
+    StackPanel LoadingPanel()
+    {
+        var sheen = new LinearGradientBrush(new GradientStopCollection { _shDim0, _shLit, _shDim1 }, new Point(0, 0), new Point(1, 0)) { RelativeTransform = _shine };
+        foreach (var w in new[] { 220.0, 168, 246 })
+            _loading.Children.Add(new Border { Width = w, Height = 18, CornerRadius = new CornerRadius(9), Margin = new Thickness(0, 7, 0, 7), HorizontalAlignment = HorizontalAlignment.Left, Background = sheen });
+        _loadingText.SetResourceReference(TextBlock.ForegroundProperty, "FgA3");
+        _loading.Children.Add(_loadingText);
+        return _loading;
+    }
 
     // ───────── scrollbar: a slim thumb like the app's others; shows on hover and while scrolling, can be dragged ─────────
 
@@ -238,7 +260,11 @@ public class LyricsView : Grid
     bool Lettered => _style is "Wave" or "Cascade" or "Typewriter"; // every word as letters, not only long notes
 
     /// <summary>The style, font or color setting changed: the lines are built again.</summary>
-    public void Restyle() { if (_doc != null) Show(_doc); }
+    public void Restyle()
+    {
+        if (_doc != null) Show(_doc);
+        else if (_loading.Visibility == Visibility.Visible) TintShimmer();
+    }
 
     // every lyrics view (the pane, the remote, the Spotify lyrics window) follows the settings. "lyrics.font" itself is
     // only the settings row: the font a style uses is "lyrics.font.<style>", which the player writes from it
@@ -248,7 +274,7 @@ public class LyricsView : Grid
     public void SetCover(BitmapSource? cover)
     {
         _cover = cover;
-        if (_doc != null && Settings.Str("lyrics.color") == "From the cover") Show(_doc);
+        if (_doc != null && _accent == null && Settings.Str("lyrics.color") == "From the cover") Show(_doc);
     }
 
     /// <summary>The font chosen for this style (each style keeps its own); null: the app's.</summary>
@@ -320,8 +346,22 @@ public class LyricsView : Grid
         _lines.Clear();
         _stack.Children.Clear();
         _message.Text = text;
-        _message.Visibility = Visibility.Visible;
+        var loading = text == L.T("Looking for lyrics…");
+        _message.Visibility = loading ? Visibility.Collapsed : Visibility.Visible;
+        _loading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+        if (loading)
+        {
+            TintShimmer();
+            _loadingText.Text = text;
+        }
         Hook();
+    }
+
+    void TintShimmer()
+    {
+        var c = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
+        _shDim0.Color = _shDim1.Color = Color.FromArgb(26, c.R, c.G, c.B);
+        _shLit.Color = Color.FromArgb(80, c.R, c.G, c.B);
     }
 
     public void Show(LyricsDoc doc)
@@ -335,15 +375,19 @@ public class LyricsView : Grid
         _lines.Clear();
         _stack.Children.Clear();
         _message.Visibility = Visibility.Collapsed;
-        _fg = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
+        _loading.Visibility = Visibility.Collapsed;
+        var fg = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
         // the sung color: the text's own, or the cover's main tone made readable; Bloom's rim and the glows: the cover's
         // other tone (its main one when the words keep the text color), else the accent
         var accent = TryFindResource("Accent") is SolidColorBrush ac ? ac.Color : Colors.Orange;
         var (main, other) = _cover != null ? SceneView.Palette(_cover, accent) : (accent, accent);
-        var dark = Luminance(_fg) > 0.5;
+        var dark = Luminance(fg) > 0.5;
         var fromCover = Settings.Str("lyrics.color") == "From the cover";
-        _tone = fromCover ? Readable(main, dark) : _fg;
-        _edgeTone = Readable(fromCover ? other : main, dark);
+        _tone = _accent is { } tint ? Readable(tint, dark) : fromCover ? Readable(main, dark) : fg;
+        _edgeTone = _accent != null ? _tone : Readable(fromCover ? other : main, dark);
+        _fg = _accent != null ? Mix(fg, _tone, 0.5) : fg;
+        _glow = _accent != null ? _tone : fg;
+        _glowOk = dark;
         _font = FontOf(_style);
         (_mid, _edge) = _style switch { "Bloom" => (0.14, 0.34), "Focus" => (0.0, 0.6), _ => (0.0, 0.2) };
         _lineNo = 0;
@@ -355,7 +399,7 @@ public class LyricsView : Grid
         {
             var (a, z) = Range(line);
             if (doc.Synced && a - prevEnd >= GapDots) Add(Dots(prevEnd, a, line.Opposite));
-            Add(Build(line, doc.Synced, a, z));
+            Add(Build(doc.Synced && line.Words.Length == 0 && line.Background.Length == 0 && _style == "Spicy" ? Even(line) : line, doc.Synced, a, z));
             prevEnd = Math.Max(prevEnd, z);
         }
         var credit = new TextBlock { FontSize = 13, Margin = new Thickness(12, 28, 12, 0), TextWrapping = TextWrapping.Wrap };
@@ -384,6 +428,24 @@ public class LyricsView : Grid
 
         void Add(LineView lv) { _lines.Add(lv); _stack.Children.Add(lv.Root); }
     }
+
+    static LyricLine Even(LyricLine l)
+    {
+        var words = l.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        double letters = words.Sum(w => w.Length + 1.0), t = l.Start, dur = Math.Min(l.End - l.Start, Math.Max(1.2, letters * 0.08));
+        if (words.Length == 0 || dur <= 0) return l;
+        var s = new Syllable[words.Length];
+        for (var i = 0; i < words.Length; i++)
+        {
+            var e = t + dur * (words[i].Length + 1) / letters;
+            s[i] = new Syllable(t, e, words[i], false);
+            t = e;
+        }
+        return l with { Words = s };
+    }
+
+    static Color Mix(Color a, Color b, double k) =>
+        Color.FromRgb((byte)(a.R + (b.R - a.R) * k), (byte)(a.G + (b.G - a.G) * k), (byte)(a.B + (b.B - a.B) * k));
 
     /// <summary>A line's time span: its own, widened by any word (background vocals may run past it).</summary>
     static (double A, double B) Range(LyricLine l)
@@ -469,6 +531,7 @@ public class LyricsView : Grid
     {
         var wrap = new RowWrap { HorizontalAlignment = align, Align = align };
         int total = 0, before = 0; // the word (a run of joined syllables) this one belongs to: its letters, and those ahead of this syllable
+        RowWrap? group = null;
         for (var i = 0; i < words.Length; i++)
         {
             var s = words[i];
@@ -477,6 +540,8 @@ public class LyricsView : Grid
                 total = 0;
                 before = 0;
                 for (var j = i; j < words.Length; j++) { total += words[j].Text.Length; if (!words[j].Joined) break; }
+                group = s.Joined ? new RowWrap { Align = align } : null;
+                if (group != null) wrap.Children.Add(group);
             }
             var split = _style == "Spicy" && total > words[i].Text.Length;
             var tail = s.Joined ? "" : " ";
@@ -510,7 +575,7 @@ public class LyricsView : Grid
                 if (split) w.Pos = 2 * (before + s.Text.Length / 2.0) / total - 1;
             }
             before += s.Text.Length;
-            wrap.Children.Add(w.El);
+            (group?.Children ?? wrap.Children).Add(w.El);
             lv.Parts.Add(w);
         }
         return wrap;
@@ -594,6 +659,12 @@ public class LyricsView : Grid
 
     void Hook()
     {
+        var shine = _loading.Visibility == Visibility.Visible && IsVisible && Motion.Enabled && !Motion.SleepsFor(this);
+        if (shine != _shining)
+        {
+            _shining = shine;
+            _shine.BeginAnimation(TranslateTransform.XProperty, shine ? new DoubleAnimation(-1, 1, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } } : null);
+        }
         var on = IsVisible && _doc is { Synced: true } && !Motion.SleepsFor(this);
         if (on == _hooked) return;
         _hooked = on;
@@ -654,7 +725,7 @@ public class LyricsView : Grid
             {
                 lv.State = state;
                 var near = state == 1 || lv.Hover;
-                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : 0.72, Spring.Snappy);
+                Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 2 ? 0.28 : 0.55, Spring.Snappy);
                 if (lv.Zoom != null) // Focus, Spicy: the current line steps forward, the rest back
                 {
                     Motion.Animate(lv.Zoom, ScaleTransform.ScaleXProperty, near ? 1 : IdleZoom, Spring.Smooth);
@@ -685,7 +756,7 @@ public class LyricsView : Grid
             {
                 var d = Math.Abs(k - cur);
                 var line = _lines[k];
-                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d, _style == "Spicy" ? 5 : BlurStep * 5.465) * 0.8;
+                var r = line.Hover || cur < 0 || d == 0 || Light ? 0 : Math.Min(BlurStep * d + (k < cur ? 0.6 : 0), 7);
                 // an attached effect renders the line off-screen every frame even at radius 0: only lines that are blurred
                 // (or still un-blurring) carry it, and far lines are faint anyway
                 if (d > 8)
@@ -706,12 +777,13 @@ public class LyricsView : Grid
         if (DateTime.Now < _manualUntil) return;
         var dots = cur >= 0 && _lines[cur].DotGroup != null && _lines[cur].State == 1 ? _lines[cur] : null;
         var next = dots ?? _lines.LastOrDefault(l => l.Line != null && l.A <= t + Look) ?? _lines.FirstOrDefault(l => l.Line != null);
-        if (next == null || !next.Root.IsArrangeValid) return;
-        if (next != _target || _manualUntil != DateTime.MinValue)
+        if (next == null || !next.Root.IsArrangeValid || next.Root.ActualHeight <= 0 || ActualHeight <= 0) return;
+        var goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - (ActualHeight - _inset) / 2);
+        if (next != _target || _manualUntil != DateTime.MinValue || Math.Abs(goal - _goal) > 1)
         {
             _target = next;
             _manualUntil = DateTime.MinValue;
-            _goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - (ActualHeight - _inset) / 2);
+            _goal = goal;
             if (_snap) Motion.Set(_scroll, TranslateTransform.YProperty, _goal); // no swoop down from the top of the song
             else if (_style != "Spicy") Motion.Animate(_scroll, TranslateTransform.YProperty, _goal, Spring.Smooth);
             _snap = false;
@@ -737,7 +809,7 @@ public class LyricsView : Grid
             lv.Root.Child.Effect = glow = new DropShadowEffect
             {
                 ShadowDepth = 0, BlurRadius = _ls * 0.5, Opacity = 0, RenderingBias = RenderingBias.Performance,
-                Color = _style == "Bloom" ? _edgeTone : TryFindResource("Accent") is SolidColorBrush a ? a.Color : Colors.Orange,
+                Color = _style == "Bloom" ? _edgeTone : _accent ?? (TryFindResource("Accent") is SolidColorBrush a ? a.Color : Colors.Orange),
             };
         Motion.Animate(glow, DropShadowEffect.OpacityProperty, _style == "Bloom" ? 0.55 : 0.85, Spring.Smooth);
     }
@@ -951,9 +1023,9 @@ public class LyricsView : Grid
         radius *= 1.4;
         opacity = Math.Min(1, opacity * 1.5);
         if (!Changed(ref p.Go, opacity, 0.01) & !Changed(ref p.Gb, radius, 1.0)) return;
-        if (opacity < 0.02 || Light || _fg.R + _fg.G + _fg.B < 384) { p.El.Effect = null; return; } // a glow is a shadow effect per word: the light styles skip it
+        if (opacity < 0.02 || Light || !_glowOk) { p.El.Effect = null; return; } // a glow is a shadow effect per word: the light styles skip it
         if (p.El.Effect is not DropShadowEffect glow)
-            p.El.Effect = glow = new DropShadowEffect { ShadowDepth = 0, Color = _fg, RenderingBias = RenderingBias.Performance };
+            p.El.Effect = glow = new DropShadowEffect { ShadowDepth = 0, Color = _glow, RenderingBias = RenderingBias.Performance };
         glow.BlurRadius = radius * 1.5;
         glow.Opacity = opacity;
     }
