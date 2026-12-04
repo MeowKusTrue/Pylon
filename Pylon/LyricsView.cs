@@ -49,7 +49,7 @@ public class LyricsView : Grid
         public Sp? S, Y, G, O, X;
         public double Pos = double.NaN;       // Spicy: where it sits in a word of several syllables, -1 (left end) … 1 (right end); NaN: a single-syllable word
         public Part[]? Letters;
-        public bool Dot, Plain;
+        public bool Dot, Plain, Vert;
         public double Gp = double.NaN, Sc = double.NaN, Ly = double.NaN, Op = double.NaN, Gb = double.NaN, Go = double.NaN, Lx = double.NaN; // last written
     }
 
@@ -399,7 +399,7 @@ public class LyricsView : Grid
         {
             var (a, z) = Range(line);
             if (doc.Synced && a - prevEnd >= GapDots) Add(Dots(prevEnd, a, line.Opposite));
-            Add(Build(doc.Synced && line.Words.Length == 0 && line.Background.Length == 0 && _style == "Spicy" ? Even(line) : line, doc.Synced, a, z));
+            Add(Build(line, doc.Synced, a, z));
             prevEnd = Math.Max(prevEnd, z);
         }
         var credit = new TextBlock { FontSize = 13, Margin = new Thickness(12, 28, 12, 0), TextWrapping = TextWrapping.Wrap };
@@ -427,21 +427,6 @@ public class LyricsView : Grid
         else foreach (var lv in _lines) { lv.Root.Opacity = 0.9; foreach (var p in lv.Parts) Fill(p, 1); }
 
         void Add(LineView lv) { _lines.Add(lv); _stack.Children.Add(lv.Root); }
-    }
-
-    static LyricLine Even(LyricLine l)
-    {
-        var words = l.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        double letters = words.Sum(w => w.Length + 1.0), t = l.Start, dur = Math.Min(l.End - l.Start, Math.Max(1.2, letters * 0.08));
-        if (words.Length == 0 || dur <= 0) return l;
-        var s = new Syllable[words.Length];
-        for (var i = 0; i < words.Length; i++)
-        {
-            var e = t + dur * (words[i].Length + 1) / letters;
-            s[i] = new Syllable(t, e, words[i], false);
-            t = e;
-        }
-        return l with { Words = s };
     }
 
     static Color Mix(Color a, Color b, double k) =>
@@ -514,6 +499,14 @@ public class LyricsView : Grid
             ((TextBlock)p.El).TextAlignment = _center ? TextAlignment.Center : line.Opposite ? TextAlignment.Right : TextAlignment.Left;
             p.A = p.B = line.Start;
             p.Plain = true;
+            if (synced && _style == "Spicy")
+            {
+                p.B = line.End;
+                p.Vert = true;
+                var gb = (LinearGradientBrush)((TextBlock)p.El).Foreground;
+                gb.StartPoint = new Point(0, 1);
+                gb.EndPoint = new Point(0, 0);
+            }
             panel.Children.Add(p.El);
             lv.Parts.Add(p);
         }
@@ -823,7 +816,14 @@ public class LyricsView : Grid
     {
         int st = StateOf(t, w.A, w.B);
         double p = Prog(t, w.A, w.B), q = st == 1 ? p : st / 2.0; // rest = curve(0), sung = curve(1)
-        if (w.Plain) { Fill(w, st == 0 ? -_edge : 1); return; }
+        if (w.Plain)
+        {
+            if (!w.Vert) { Fill(w, st == 0 ? -_edge : 1); return; }
+            var pg = Springs(w, 1, 0, st == 1 ? 1 : 0, null, visible ? dt : 10, SpicyK).g;
+            Fill(w, -0.2 + 1.2 * p);
+            Glow(w, 6 + 6 * pg, active ? Math.Min(pg * 0.6, 1) : 0);
+            return;
+        }
         if (!visible) dt = 10; // settles at once
         if (w.Dot)
         {

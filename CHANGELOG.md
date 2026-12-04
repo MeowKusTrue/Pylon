@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.4
+
+<!-- ru -->
+- Текст без синхронизации по словам больше не подсвечивается выдуманно по словам: строка загорается целиком, заливка идёт снизу вверх за время строки.
+
+<!-- en -->
+- Lyrics without word timing are no longer lit word by word with made-up timings: the whole line lights up, filling from bottom to top over the line's time.
+
 ## 2.3.3
 
 <!-- ru -->
