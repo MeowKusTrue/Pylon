@@ -107,6 +107,7 @@ public partial class MainWindow
                 LyricsPane.Tag = true;
                 LyricsPane.Seek += s => SeekTo((long)(s * 1000));
             }
+            if (path == _liveAddress) { LyricsPane.ShowMessage(L.T("No lyrics for live radio.")); return; }
             LyricsPane.ShowMessage(L.T("Looking for lyrics…"));
             var tags = Library.Data.Meta.GetValueOrDefault(path)?.SpotifyId is { } spotifyId ? _tags + "\nspotify:track:" + spotifyId : _tags;
             Lyrics.Result? result = null;

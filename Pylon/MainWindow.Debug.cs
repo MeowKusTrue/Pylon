@@ -858,11 +858,15 @@ public partial class MainWindow
                     Top = SystemParameters.WorkArea.Top;
                     SetWindowPos(new WindowInteropHelper(this).Handle, 1, 0, 0, 0, 0, 0x13);
                     break;
+                case "menupos":
+                    foreach (var popupRoot in FindPopups().OfType<FrameworkElement>())
+                        File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), $"popup at {PointFromScreen(popupRoot.PointToScreen(new Point()))} width {popupRoot.ActualWidth}{Environment.NewLine}");
+                    break;
                 case "scenestate":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.DebugState() + Environment.NewLine);
                     break;
                 case "moodstate":
-                    File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.MoodState() + Environment.NewLine);
+                    File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.MoodState() + " " + Scene.VizState() + Environment.NewLine);
                     break;
                 case "lyricsstate":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), LyricsPane.DebugState() + Environment.NewLine);

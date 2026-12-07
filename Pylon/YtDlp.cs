@@ -544,7 +544,7 @@ public static class StreamRelay
     static System.Net.Sockets.TcpListener? _listener;
     static HttpClient? _http;
     static string? _proxyOf;
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Url, string? UserAgent, string? Referer)> Map = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Url, string? UserAgent, string? Referer, bool Plain)> Map = new();
 
     public static void Reset()
     {
@@ -558,7 +558,7 @@ public static class StreamRelay
     }
 
     /// <summary>The address libVLC should open: the original one without a proxy, else Pylon's local copy of it.</summary>
-    public static string Wrap(string url, string? userAgent, string? referer)
+    public static string Wrap(string url, string? userAgent, string? referer, bool plain = false)
     {
         if (YtDlp.Proxy is not { } proxy || !url.StartsWith("http")) return url;
         lock (Map)
@@ -578,10 +578,16 @@ public static class StreamRelay
             }
         }
         var id = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
-        Map[id] = (url, userAgent, referer);
+        Map[id] = (url, userAgent, referer, plain);
         if (Map.Count > 200) foreach (var old in Map.Keys.Take(100)) Map.TryRemove(old, out _); // addresses expire within hours anyway
-        return $"http://127.0.0.1:{((System.Net.IPEndPoint)_listener!.LocalEndpoint).Port}/{id}";
+        return $"http://127.0.0.1:{((System.Net.IPEndPoint)_listener!.LocalEndpoint).Port}/{id}/{new Uri(url).AbsolutePath.TrimEnd('/').Split('/')[^1]}";
     }
+
+    public static string Open(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && !u.IsLoopback && u.Host.Contains('.') && !new[] { ".local", ".lan", ".home.arpa", ".internal", ".ts.net" }.Any(u.Host.EndsWith)
+        && !System.Text.RegularExpressions.Regex.IsMatch(u.Host, @"^(10|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\.")
+        && Path.GetExtension(u.AbsolutePath).ToLowerInvariant() is not (".m3u8" or ".mpd" or ".m3u" or ".pls" or ".xspf")
+            ? Wrap(url, "VLC/3.0 LibVLC/3.0", null, plain: true) : url;
 
     static async Task Serve(System.Net.Sockets.TcpListener listener)
     {
@@ -623,7 +629,7 @@ public static class StreamRelay
                 string? range = null;
                 foreach (var h in lines.Skip(1))
                     if (h.StartsWith("Range:", StringComparison.OrdinalIgnoreCase)) range = h[6..].Trim();
-                if (request is not [var method, var path, ..] || !Map.TryGetValue(path.TrimStart('/'), out var target)) { await Reply(net, "404 Not Found", null); return; }
+                if (request is not [var method, var path, ..] || !Map.TryGetValue(path.TrimStart('/').Split('/')[0], out var target)) { await Reply(net, "404 Not Found", null); return; }
                 using var ask = new HttpRequestMessage(method == "HEAD" ? HttpMethod.Head : HttpMethod.Get, target.Url);
                 if (range != null) ask.Headers.TryAddWithoutValidation("Range", range);
                 if (target.UserAgent != null) ask.Headers.TryAddWithoutValidation("User-Agent", target.UserAgent);
@@ -632,21 +638,30 @@ public static class StreamRelay
                 HttpClient http;
                 lock (Map) http = _http!;
                 using var res = await http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead, idle.Token);
-                var head = new System.Text.StringBuilder($"HTTP/1.1 {(int)res.StatusCode} {res.ReasonPhrase}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n");
+                var buffer = new byte[65536];
+                var body = method == "HEAD" ? Stream.Null : await res.Content.ReadAsStreamAsync(idle.Token);
+                await using var closes = body;
+                var got = target.Plain ? await body.ReadAtLeastAsync(buffer, 16, throwOnEndOfStream: false, idle.Token) : 0;
+                var moved = (int)res.StatusCode is >= 300 and < 400 && res.Headers.Location is { } next ? new Uri(res.RequestMessage!.RequestUri!, next) : null;
+                var type = res.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() ?? "";
+                if (target.Plain && (moved != null || type.Contains("mpegurl") || type.Contains("dash+xml") || type.Contains("scpls")
+                    || buffer.AsSpan(0, Math.Min(got, 16)).IndexOf("#EXTM3U"u8) >= 0 || buffer.AsSpan(0, Math.Min(got, 16)).IndexOf("[playlist]"u8) >= 0))
+                {
+                    await net.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {(moved ?? res.RequestMessage!.RequestUri!).AbsoluteUri}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), idle.Token);
+                    return;
+                }
+                var head = new System.Text.StringBuilder($"HTTP/1.1 {(int)res.StatusCode} {res.ReasonPhrase}\r\nConnection: close\r\n");
+                if (res.Content.Headers.ContentLength != null || res.Content.Headers.ContentRange != null) head.Append("Accept-Ranges: bytes\r\n");
                 foreach (var name in new[] { "Content-Type", "Content-Length", "Content-Range" })
                     if (res.Content.Headers.TryGetValues(name, out var values)) head.Append($"{name}: {string.Join(",", values)}\r\n");
                 head.Append("\r\n");
                 await net.WriteAsync(System.Text.Encoding.ASCII.GetBytes(head.ToString()), idle.Token);
-                if (method != "HEAD")
+                if (got == 0) got = await body.ReadAsync(buffer, idle.Token);
+                for (; got > 0; got = await body.ReadAsync(buffer, idle.Token))
                 {
-                    await using var body = await res.Content.ReadAsStreamAsync(idle.Token);
-                    var buffer = new byte[65536];
-                    int n;
-                    while ((n = await body.ReadAsync(buffer, idle.Token)) > 0)
-                    {
-                        await net.WriteAsync(buffer.AsMemory(0, n), idle.Token);
-                        idle.CancelAfter(TimeSpan.FromSeconds(30));
-                    }
+                    if (target.Plain) idle.CancelAfter(Timeout.InfiniteTimeSpan);
+                    await net.WriteAsync(buffer.AsMemory(0, got), idle.Token);
+                    idle.CancelAfter(TimeSpan.FromSeconds(30));
                 }
             }
             catch (Exception e) when (e is IOException or HttpRequestException or System.Net.Sockets.SocketException or OperationCanceledException or ObjectDisposedException) { } // libVLC hung up (a seek) or the site did

@@ -1003,6 +1003,38 @@ Check("isolated data profiles cannot alter the Windows shell", !ShellRegistratio
     Check("mood: doubling the amplitude keeps bright and tilt", Math.Abs(loud.Bright - quiet.Bright) < 0.05 && Math.Abs(loud.Tilt - quiet.Tilt) < 0.05, $"{loud.Bright:0.00}/{quiet.Bright:0.00} {loud.Tilt:0.00}/{quiet.Tilt:0.00}");
 }
 
+{
+    VizAnalyzer Run(Func<int, float> sample, int seconds)
+    {
+        var analyzer = new VizAnalyzer();
+        float[] mid = new float[VizAnalyzer.N], side = new float[VizAnalyzer.N];
+        for (var k = 0; k < seconds * 60; k++)
+        {
+            for (var i = 0; i < mid.Length; i++) mid[i] = sample((k + 1) * 800 - mid.Length + i);
+            analyzer.Update(mid, side, 1 / 60.0, 1.3);
+        }
+        return analyzer;
+    }
+    var beat = Run(i => i < 0 ? 0 : (float)(Math.Exp(-(i % 22500) / 2400.0) * Math.Sin(2 * Math.PI * 60 * (i % 22500) / 48000)), 12);
+    Check("viz: 128 BPM ticks are found", Math.Abs(beat.Bpm - 128) <= 2 && beat.Kicks > 15, beat.DebugState());
+    var silence = Run(_ => 0, 5);
+    Check("viz: silence has no voice and no hits", silence.Voice < 0.01 && silence.Kicks + silence.Snares + silence.Claps == 0, silence.DebugState());
+    uint[] fills = [0xffe63946, 0xfff4a261, 0xff2a9d8f, 0xff8338ec, 0xffffbe0b];
+    var pixels = Enumerable.Range(0, 100 * 100).Select(i => fills[i % 100 / 20]).ToArray();
+    var palette = VizPalette.Extract(System.Windows.Media.Imaging.BitmapSource.Create(100, 100, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 400));
+    var hues = new List<float>();
+    foreach (var c in palette?.Skip(3) ?? [])
+    {
+        var hue = System.Drawing.Color.FromArgb(c.R, c.G, c.B).GetHue();
+        if (hues.All(h => Math.Min(Math.Abs(h - hue), 360 - Math.Abs(h - hue)) > 25)) hues.Add(hue);
+    }
+    Check("viz: a colorful cover gives at least 4 hues", hues.Count >= 4, string.Join(" ", hues));
+}
+
+Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://127.0.0.1:9");
+Check("relay: a public https stream goes through the proxy", StreamRelay.Open("https://radio.example.com/live.aac") is var relayed && relayed.StartsWith("http://127.0.0.1:") && relayed.EndsWith("/live.aac"));
+Check("relay: playlists, local and plain http addresses stay as they are", new[] { "https://a.example.com/x.m3u8", "https://192.168.1.2/a.mp3", "https://nas.local/a.mp3", "http://a.example.com/s" }.All(x => StreamRelay.Open(x) == x));
+
 Console.WriteLine(failed == 0 ? "all checks passed" : $"{failed} check(s) failed");
 return failed == 0 ? 0 : 1;
 

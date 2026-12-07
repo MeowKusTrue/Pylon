@@ -276,6 +276,22 @@ public class LyricsView : Grid
     }
 
     public bool HasLyrics => _doc != null;
+
+    public (bool Word, bool On)? Singing()
+    {
+        if (_doc is not { Synced: true } doc || Clock == null || !IsVisible) return null;
+        var t = Clock();
+        bool words = false, on = false;
+        foreach (var line in doc.Lines)
+        {
+            words |= line.Words.Length > 0;
+            if (t < line.Start || t >= line.End) continue;
+            if (line.Words.Length == 0) on = true;
+            foreach (var s in line.Words) on |= t >= s.Start && t < s.End;
+            foreach (var s in line.Background) on |= t >= s.Start && t < s.End;
+        }
+        return (words, on);
+    }
     internal LyricsDoc? Doc => _doc;
     internal string Message => _message.Text;
 

@@ -516,10 +516,16 @@ public partial class LibraryPanel : UserControl
     IEnumerable<Row> StationRows(List<NetItem> stations) => stations.Select(x => new Row
     {
         Title = x.Title, Image = x.Image ?? "", Placeholder = "radio",
-        Click = () => Player.PlayList([x.Mrl], 0),
-        Menu = () => [Item("Play", "play", () => Player.PlayList([x.Mrl], 0)),
+        Click = () => PlayStation(x),
+        Menu = () => [Item("Play", "play", () => PlayStation(x)),
                       Item("Save to network", "floppy-disk", () => { Library.Data.Streams.Add(new SavedStream { Name = x.Title, Url = x.Mrl }); Library.Touch(); })],
     });
+
+    void PlayStation(NetItem station)
+    {
+        if (station.Title.Length > 0) Library.Titles[station.Mrl] = station.Title;
+        Player.PlayList([station.Mrl], 0);
+    }
 
     static Row Info(string text) => new() { Title = L.T(text), Glyph = "info", GlyphTint = "#6B6B6B", Dim = true, Sortable = false, IsAction = true };
 

@@ -164,6 +164,9 @@ public partial class MainWindow : Window
         LyricsToolsBar.Children.Add(LyricsTools.OnlyButton(OpenLyricsWindow));
         Motion.AsleepChanged += WatchOtherPlayers;
         Scene.Cover = () => ArtFrame.IsVisible && ArtFrame.ActualWidth > 0 ? ArtFrame.TransformToVisual(Scene).TransformBounds(new Rect(ArtFrame.RenderSize)) : null;
+        Scene.Text = () => MusicCaption.IsVisible && MusicCaption.ActualWidth > 0 ? MusicCaption.TransformToVisual(Scene).TransformBounds(new Rect(MusicCaption.RenderSize)) : null;
+        Scene.Sung = LyricsPane.Singing;
+        Scene.CoverInside = inside => { _coverInside = inside; ApplyCoverInside(); };
         // the preview card's shadow reaches down over the bar; with a hit-testable popup window the pointer "left" the bar,
         // the popup closed, the pointer was back on the bar, it reopened... (flickering cursor and card). Make it click-through.
         SeekPreview.Opened += (_, _) =>
@@ -814,6 +817,15 @@ public partial class MainWindow : Window
         }
     }
 
+    string? _liveAddress;
+
+    async void WarnIfSilent(long request)
+    {
+        await Task.Delay(12000);
+        if (request == _playRequest && IsLoaded && _mp.State is not (VLCState.Paused or VLCState.Error or VLCState.Ended or VLCState.Stopped or VLCState.NothingSpecial) && _mp.Time < 3000)
+            Osd(L.T("No sound is coming from this address. The station may be down or blocked; check the proxy in Settings → Network."), 10);
+    }
+
     async void PlayAt(int i, bool stopAtEnd = false, long startAt = -1, bool? autoplay = null)
     {
         if (i < 0 || i >= _queue.Count)
@@ -825,7 +837,7 @@ public partial class MainWindow : Window
         var request = ++_playRequest;
         _pipeline.Reset();
         CancelLyricsWork(prefetch: false);
-        StreamRelay.Reset();
+        if (_tail == null) StreamRelay.Reset();
         _queueResume = -1;
         _openingMedia = true;
         CancelOpeningBtn.Visibility = Visibility.Collapsed;
@@ -856,7 +868,7 @@ public partial class MainWindow : Window
         var isUrl = src.Contains("://");
         if (isUrl && YtDlp.Handles(src) && await PlaySite(i, src, startAt, autoplay, request)) return;
         if (request != _playRequest || _index != i || _queue.ElementAtOrDefault(i) != src) return; // moved on while yt-dlp was busy
-        var media = isUrl ? new Media(Vlc, new Uri(src)) : new Media(Vlc, src, FromType.FromPath);
+        var media = isUrl ? new Media(Vlc, new Uri(StreamRelay.Open(src))) : new Media(Vlc, src, FromType.FromPath);
         try
         {
             var parse = isUrl ? MediaParseOptions.ParseNetwork : MediaParseOptions.ParseLocal | MediaParseOptions.FetchLocal;
@@ -878,7 +890,9 @@ public partial class MainWindow : Window
             await parsing;
             _switchParsed = _switch?.ElapsedMilliseconds ?? 0;
             if (request != _playRequest || _index != i || _queue.ElementAtOrDefault(i) != src) return; // user moved on while we were parsing
+            _liveAddress = isUrl && media.Duration <= 0 && media.ParsedStatus != MediaParsedStatus.Timeout ? src : null;
             StartMedia(media, src, isUrl, startAt, autoplay ?? Settings.Bool("playback.autoplay"));
+            if (isUrl) WarnIfSilent(request);
         }
         finally { Library.DisposeLater(media); }
     }
@@ -966,7 +980,9 @@ public partial class MainWindow : Window
             if ((known?.Artist ?? s.Artist) is { } by) media.SetMeta(MetadataType.Artist, by);
             if ((known?.Art ?? s.Thumbnail) is { } art) media.SetMeta(MetadataType.ArtworkURL, art); // an imported song: its album cover, not the video's frame
             Osd("", 0);
+            _liveAddress = s.Live || s.Url == src ? src : null;
             StartMedia(media, src, isUrl: true, s.Live ? -1 : startAt, autoplay ?? Settings.Bool("playback.autoplay"), audio: !s.HasVideo);
+            WarnIfSilent(request);
         }
         finally { Library.DisposeLater(media); }
         return true;
@@ -1031,6 +1047,7 @@ public partial class MainWindow : Window
             UpdateControlButtons();
         }
         var title = media.Meta(MetadataType.Title);
+        if (isUrl && Library.Titles.TryGetValue(src, out var named)) title = named;
         if (string.IsNullOrWhiteSpace(title)) title = Library.DisplayName(src);
         var artist = media.Meta(MetadataType.Artist);
         var tagless = string.IsNullOrWhiteSpace(artist);
@@ -2237,6 +2254,17 @@ public partial class MainWindow : Window
 
     // ───────────────────────── layout / chrome ─────────────────────────
 
+    bool _coverInside;
+
+    void ApplyCoverInside()
+    {
+        var hide = _coverInside && !_mini;
+        Scene.ArtStays = _mini;
+        ArtImage.Opacity = ArtPlaceholder.Opacity = hide ? 0 : 1;
+        if (hide) ArtFrame.Background = Brushes.Transparent;
+        else ArtFrame.SetResourceReference(Border.BackgroundProperty, "BgB1");
+    }
+
     void ApplyLayout()
     {
         var hasMedia = _index >= 0;
@@ -2247,6 +2275,7 @@ public partial class MainWindow : Window
         WatchOtherPlayers();
         MusicView.Visibility = hasMedia && _isAudio && !remote ? Visibility.Visible : Visibility.Collapsed;
         ArtFrame.Visibility = Settings.Bool("ui.cover") ? Visibility.Visible : Visibility.Hidden;
+        ApplyCoverInside();
         MusicCaption.Visibility = _mini ? Visibility.Collapsed : Visibility.Visible;
         var spectrum = Spectrum.On;
         MusicSpectrum.Visibility = spectrum && !_mini ? Visibility.Visible : Visibility.Collapsed;
@@ -2499,7 +2528,7 @@ public partial class MainWindow : Window
             }
             var left = StageLeft();
             Motion.Set(SidebarHost, WidthProperty, Sidebar.Width); ApplyLayout();
-            if (Video.Visibility != Visibility.Visible) Motion.Slide(Stage, left - StageLeft());
+            if (Video.Visibility != Visibility.Visible) { Motion.Slide(Stage, left - StageLeft()); SquareStageWhileSliding(); }
         }
         else
         {
@@ -2507,9 +2536,19 @@ public partial class MainWindow : Window
             {
                 var left = StageLeft();
                 Motion.Set(SidebarHost, WidthProperty, 0); Sidebar.Visibility = Visibility.Collapsed; ApplyLayout();
-                if (Video.Visibility != Visibility.Visible) Motion.Slide(Stage, left - StageLeft());
+                if (Video.Visibility != Visibility.Visible) { Motion.Slide(Stage, left - StageLeft()); SquareStageWhileSliding(); }
             }, dx: -24, spring: Spring.Smooth, animate: Motion.ByPointer);
         }
+    }
+
+    DispatcherTimer? _squareTimer;
+
+    void SquareStageWhileSliding()
+    {
+        _squareTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Normal, (_, _) => { _squareTimer!.Stop(); IdleView.CornerRadius = new CornerRadius(_radius); }, Dispatcher);
+        IdleView.CornerRadius = new CornerRadius(0, _radius, _radius, 0);
+        _squareTimer.Stop();
+        _squareTimer.Start();
     }
 
     double StageLeft() => Stage.Margin.Left + (double.IsNaN(SidebarHost.Width) ? 0 : SidebarHost.Width);
@@ -3666,7 +3705,7 @@ public partial class MainWindow : Window
                     Settings.Set("ui.spectrumstyle", v);
                 }, check: (Spectrum.On ? Spectrum.Style : "Off") == v)),
             ]),
-            Sub("Full-screen visualizer", null, [.. new[] { "Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon" }.Select(v =>
+            Sub("Full-screen visualizer", null, [.. new[] { "Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Horizon" }.Select(v =>
                 (object)Item(v, null, null, () => Settings.Set("ui.scene", v), check: (SceneView.On ? SceneView.Style : "Off") == v))]),
             Sub("Background", null, Settings.Find("ui.musicbg")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("ui.musicbg", o), check: Settings.Str("ui.musicbg") == o))),
             .. Recognize.Possible ? new object[] { Item("Recognize song", null, null, () => RecognizeSong(path!), enabled: local) } : [],
@@ -3841,7 +3880,9 @@ public partial class MainWindow : Window
             Placement = below ? (anchor.IsDescendantOf(Sidebar) ? PlacementMode.Right : PlacementMode.Bottom) : PlacementMode.Top,
             VerticalOffset = below ? 12 : -4,
         };
-        if (cm.Placement == PlacementMode.Right || cm.Placement == PlacementMode.Bottom && anchor.TranslatePoint(new Point(), this).X < 150) cm.HorizontalOffset = 10;
+        if (cm.Placement == PlacementMode.Right) cm.HorizontalOffset = 10;
+        else if (cm.Placement == PlacementMode.Bottom && anchor.TranslatePoint(new Point(), this).X is var x && x < 150)
+            cm.HorizontalOffset = (Motion.IsShown(Sidebar) && Sidebar.Rail.Parent is FrameworkElement rail ? rail.ActualWidth : 0) + 12 - x;
         // it stays inside the window and scrolls (24 of its height is the shadow's margin)
         var top = anchor.TranslatePoint(new Point(), this).Y;
         var room = cm.Placement switch { PlacementMode.Top => top, PlacementMode.Bottom => ActualHeight - top - anchor.ActualHeight - 12, _ => ActualHeight - top } + 24 - 8;

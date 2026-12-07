@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.9
+
+<!-- ru -->
+- Визуализация переписана с нуля на видеокарте: Плазма (по умолчанию), Siri, Облако, Вайб и Лучи света. Цвета берутся из обложки, реакция плавная: бас, удары, темп, голос. Прежние шейдерные сцены заменены на Плазму.
+- Интернет-радио: ссылки https идут через системный прокси (раньше некоторые станции молчали); если звука нет, плеер об этом пишет.
+- Интернет-радио: название станции вместо куска ссылки, без поиска текста для прямого эфира, пустая обложка не закрывает визуализацию.
+- Главное меню не наезжает на левую панель; угол сцены прямой, пока панель выезжает.
+
+<!-- en -->
+- The visualizer is rewritten on the GPU: Plasma (default), Siri, Cloud, Vibe and Light Rays. Colors come from the cover, the motion follows bass, hits, tempo and voice. The previous shader scenes become Plasma.
+- Internet radio: https addresses go through the system proxy (some stations stayed silent before); the player says so when no sound arrives.
+- Internet radio: the station's name instead of a piece of its address, no lyrics search for live streams, an empty cover no longer hides the visualizer.
+- The main menu keeps clear of the left panel; the stage corner is square while the panel slides.
+
 ## 2.3.8
 
 <!-- ru -->

@@ -39,7 +39,7 @@ public static class Program
         }
         // a Pylon is already running (in the background, usually): hand it the files before Velopack and WPF even load
         // (~0.1 s instead of ~0.4 s); the autostart copy just leaves. Velopack's own hooks (--veloapp-…) go on below.
-        if (!StartupOptions.SafeMode && Environment.GetEnvironmentVariable("PYLON_SNAP") == null && !(args is [var first, ..] && first.StartsWith("--veloapp", StringComparison.Ordinal))
+        if (!StartupOptions.SafeMode && Environment.GetEnvironmentVariable("PYLON_SNAP") == null && !(args is [var first, ..] && (first.StartsWith("--veloapp", StringComparison.Ordinal) || first == "--build-plugin-cache"))
             && (args is ["--background"] ? SingleInstance.IsRunning() : SingleInstance.ForwardToRunning(args)))
         {
             Perf.Mark("forwarded");

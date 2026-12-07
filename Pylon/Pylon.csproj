@@ -13,7 +13,7 @@
     <RootNamespace>Pylon</RootNamespace>
     <ApplicationIcon>Assets\pylon.ico</ApplicationIcon>
 
-    <Version>2.3.8</Version>
+    <Version>2.3.9</Version>
     <Product>Pylon</Product>
     <Description>A media player built on libVLC, with a redesigned VLC interface.</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
@@ -35,12 +35,13 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D9" Version="3.8.3" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\Icons\*.svg" />
     <Resource Include="Assets\pylon.ico" />
-    <Resource Include="Shaders\*.ps" />
+    <Resource Include="Viz\Shaders\*.cso" />
     <!-- license texts travel with every build (LGPL notice for libVLC) -->
     <None Include="..\LICENSE;..\THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
     <!-- Explorer icons for associated files (installer DefaultIcon) -->

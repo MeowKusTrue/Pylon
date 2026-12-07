@@ -525,6 +525,7 @@ public sealed class RemoteView : Grid
         var mixerBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 14), Children = { groupPlay, _presets, savePreset, deletePreset } };
         _mixerScroll = new ScrollViewer { Content = new StackPanel { Children = { mixerBar, _empty, _mixer } }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
         _mixerScroll.IsVisibleChanged += (_, _) => { SyncMixPoll(); if (_mixerScroll.IsVisible) RefreshMixer(); };
+        _scene.Sung = () => _lyrics.Singing();
         _scene.Cover = () => _art.IsVisible && _art.ActualWidth > 0 ? _art.TransformToVisual(_scene).TransformBounds(new Rect(_art.RenderSize)) : null;
         Loaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Motion.AsleepChanged += SyncMixPoll; Settings.Changed -= OnSetting; Settings.Changed += OnSetting; };
         Unloaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Settings.Changed -= OnSetting; CancelLyrics(); Unsolo(); StopViz(); };

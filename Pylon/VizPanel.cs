@@ -88,7 +88,15 @@ public static class VizPanel
         {
             var host = new Grid();
             var box = new Border { Width = 86, Height = 70, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)), Clip = new RectangleGeometry(new Rect(0, 0, 86, 70), 8, 8), Child = host };
-            if (style != "Off")
+            if (VizSurface.Looks.TryGetValue(style, out var look))
+            {
+                var ac = (accent as SolidColorBrush)?.Color ?? Colors.Orange;
+                var (a, b) = cover != null ? SceneView.Palette(cover, ac) : (ac, ac);
+                var stops = new GradientStopCollection { new(a, 0), new(Color.FromArgb(150, b.R, b.G, b.B), 0.5), new(Color.FromArgb(0, b.R, b.G, b.B), 1) };
+                host.Background = style == "Rays" ? new LinearGradientBrush(stops, 90) : new RadialGradientBrush(stops);
+                if (cover != null) host.Children.Add(new Image { Source = cover, Width = 18, Height = 18, Opacity = look.CoverInside ? 0.6 : 1, Clip = look.CoverInside ? new EllipseGeometry(new Point(9, 9), 9, 9) : new RectangleGeometry(new Rect(0, 0, 18, 18), 3, 3), IsHitTestVisible = false });
+            }
+            else if (style != "Off")
             {
                 var view = new SceneView { ForceStyle = style, MaxFps = 20, Cover = () => new Rect(34, 26, 18, 18) };
                 view.SetCover(cover);
@@ -98,7 +106,7 @@ public static class VizPanel
                 if (playing) view.Active = true; else view.Idle = true;
             }
             var frame = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(10), Cursor = System.Windows.Input.Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Center, Child = box,
-                BorderBrush = Settings.Str("ui.scene") == style ? accent : Brushes.Transparent };
+                BorderBrush = SceneView.Style == style ? accent : Brushes.Transparent };
             frame.MouseLeftButtonUp += (_, _) => Settings.Set("ui.scene", style);
             tiles.Add((style, frame));
             return new StackPanel { Children = { frame, new TextBlock { Text = L.T(style), FontSize = 11, Foreground = White(179), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 8) } } };
@@ -142,7 +150,7 @@ public static class VizPanel
 
         void Changed(string key)
         {
-            if (key is "ui.scene" or "*") foreach (var (style, frame) in tiles) frame.BorderBrush = style == Settings.Str("ui.scene") ? accent : Brushes.Transparent;
+            if (key is "ui.scene" or "*") foreach (var (style, frame) in tiles) frame.BorderBrush = style == SceneView.Style ? accent : Brushes.Transparent;
             if (key is "ui.scenefps" or "ui.scenegain" or "ui.scenecolors" or "*") foreach (var v in views) v.Restyle();
         }
 

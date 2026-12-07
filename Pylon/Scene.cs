@@ -7,7 +7,7 @@ namespace Pylon;
 /// <summary>
 /// The full-screen visualizer behind the music view (it replaced libVLC's Goom / scope): Bio (living, overlapping blobs
 /// round the cover), Wave (thin bending rings, after Yandex Music's "My Wave"), Bloom (turning petals), Ripple (rings sent
-/// out by the bass), Radial (rays round the cover), Aurora (soft ribbons across the stage)
+/// out by the bass), Radial (rays round the cover)
 /// and Horizon (wide bars with a reflection), in the cover's colors. Kept cheap: at most "ui.scenefps" updates a second
 /// while playing (30 in light mode), a quiet "breathing" at up to 30 when paused, nothing while minimized; a few frozen
 /// brushes and one geometry per layer, no effects (softness comes from gradients, not blur).
@@ -27,6 +27,13 @@ public class SceneView : FrameworkElement
     /// <summary>Where the cover is, in this element's coordinates (Radial draws round it); null when it isn't shown.</summary>
     public Func<Rect?>? Cover;
 
+    /// <summary>Where the title is, in this element's coordinates (Plasma dims behind it).</summary>
+    public Func<Rect?>? Text;
+
+    /// <summary>Some GPU styles draw the cover themselves: true while the usual cover square should step aside.</summary>
+    public Action<bool>? CoverInside;
+    public bool ArtStays;
+
     /// <summary>The cover's most colorful tone (the accent without a cover).</summary>
     public Color Main => _a;
 
@@ -41,11 +48,11 @@ public class SceneView : FrameworkElement
         get
         {
             var s = ForceStyle ?? Style;
-            return ShaderStyles.Contains(s) && !SceneEffect.Supported ? "Bio" : s;
+            return VizSurface.Looks.ContainsKey(s) && (ForceStyle != null || !VizSurface.Supported) ? "Bio" : s;
         }
     }
     bool Shown => ForceStyle != null ? !PowerPolicy.Economy : On;
-    public static double Brightness => Math.Clamp(Settings.Num("ui.sceneopacity"), 0.2, 1);
+    public static double Brightness => Math.Clamp(Settings.Num("ui.sceneopacity") / (VizSurface.Looks.ContainsKey(Style) && VizSurface.Supported ? 0.75 : 1), 0.2, 1);
     static double[] _shared = [];
     static long _sharedAt;
     public static long Frames;
@@ -63,105 +70,94 @@ public class SceneView : FrameworkElement
         _gain = Math.Clamp(Settings.Num("ui.scenegain"), 0.5, 2);
     }
 
-    public static string Style => Settings.Str("ui.scene") is "Flow" or "Orbits" or "Crown" or "Silk" or "Chrome" or "Ether" or "Haze" or "Plasma" or "Helix" or "Particles" or "Beams" or "Pillar" or "Prism" or "Lines" or "Grid" or "Shapes" or "Veil" ? "Bio" : Settings.Str("ui.scene");
+    public static string Style => Settings.Str("ui.scene") is "Flow" or "Orbits" or "Crown" or "Silk" or "Chrome" or "Ether" or "Haze" or "Helix" or "Particles" or "Beams" or "Pillar" or "Prism" or "Lines" or "Grid" or "Shapes" or "Veil" or "Aurora" or "Rings" or "Orb" or "Strands" or "Crystal" ? "Plasma" : Settings.Str("ui.scene");
     public static bool On => !PowerPolicy.Economy && Style != "Off" && Settings.Find("ui.scene")!.Options.Contains(Style);
 
-    static readonly HashSet<string> ShaderStyles = ["Aurora", "Rings", "Orb", "Rays", "Strands", "Crystal"];
-    static readonly BitmapCache Half = new(0.5);
-    System.Windows.Shapes.Rectangle? _quad;
-    SceneEffect? _fx;
-    Brush? _quadFill;
-    string? _built;
     string _quality = "";
-    bool _shader;
+    string? _built;
+    bool _plasma;
+    VizSurface? _viz;
+    VizAnalyzer? _analyzer;
+    (BitmapSource?, Color) _palette;
+    readonly float[] _pcm = new float[VizAnalyzer.N], _side = new float[VizAnalyzer.N];
     string _vec = "";
-    double _kickAvg, _kickAt, _kickEnv;
-    readonly double[] _age = new double[4], _str = new double[4];
-    int _kickN;
     readonly SceneMood _mood = new();
     static readonly double[] Quiet = new double[Bands];
     Color _baseA = Colors.Orange, _baseB = Colors.DeepPink;
     int _tint;
 
     public string MoodState() => _mood.DebugState();
+    public string VizState() => _analyzer?.DebugState() ?? "viz off";
 
-    static SceneView() => Half.Freeze();
+    public Func<(bool Word, bool On)?>? Sung;
 
-    protected override int VisualChildrenCount => _quad == null ? 0 : 1;
-    protected override Visual GetVisualChild(int index) => _quad ?? throw new ArgumentOutOfRangeException(nameof(index));
-    protected override Size MeasureOverride(Size available) { _quad?.Measure(available); return default; }
-    protected override Size ArrangeOverride(Size final) { _quad?.Arrange(new Rect(final)); return final; }
+    protected override int VisualChildrenCount => _viz == null ? 0 : 1;
+    protected override Visual GetVisualChild(int index) => _viz ?? throw new ArgumentOutOfRangeException(nameof(index));
+    protected override Size MeasureOverride(Size available) { _viz?.Measure(available); return default; }
+    protected override Size ArrangeOverride(Size final) { _viz?.Arrange(new Rect(final)); return final; }
 
-    public string DebugState() => $"style={StyleNow} built={_built} shader={_shader} hooked={_hooked} active={_active} vis={IsVisible} size={ActualWidth:0}x{ActualHeight:0} op={Opacity} cache={CacheMode != null} " +
-        $"supported={SceneEffect.Supported} refused={SceneEffect.Refused} ps3={RenderCapability.IsPixelShaderVersionSupported(3, 0)} slots={RenderCapability.MaxPixelShaderInstructionSlots(3, 0)} tier={RenderCapability.Tier >> 16} quad={(_quad == null ? "null" : $"{_quad.RenderSize} vis={_quad.IsVisible} parent={VisualTreeHelper.GetParent(_quad) == this} fx={_quad.Effect != null} ps={SceneEffect.Has(_built ?? "")} fill={_quad.Fill}")}";
+    public string DebugState() => $"style={StyleNow} built={_built} plasma={_plasma} viz={VizSurface.Supported} hooked={_hooked} active={_active} vis={IsVisible} size={ActualWidth:0}x{ActualHeight:0} op={Opacity} tier={RenderCapability.Tier >> 16}";
 
     void Rebuild(string style)
     {
-        _built = style;
-        _shader = ShaderStyles.Contains(style) && SceneEffect.Has(style);
-        _vec = _shader ? "" : ShaderStyles.Contains(style) ? "Bio" : style;
-        if (!_shader) { Release(); _built = style; InvalidateVisual(); return; }
-        if (_fillA == null) SetCover(null);
-        if (_quad == null)
+        if (ForceStyle == null) Opacity = Brightness;
+        if (VizSurface.Looks.ContainsKey(style))
         {
-            _quad = new System.Windows.Shapes.Rectangle { IsHitTestVisible = false, Fill = _quadFill };
-            AddVisualChild(_quad);
-            InvalidateMeasure();
+            (_built, _plasma, _vec) = (style, true, "");
+            if (_fillA == null) SetCover(null);
+            if (_viz == null)
+            {
+                _viz = new VizSurface { ArtHidden = () => CoverInside != null && !ArtStays, ArtShown = shown => CoverInside?.Invoke(shown) };
+                AddVisualChild(_viz);
+                InvalidateMeasure();
+            }
+            _quality = Settings.Str("ui.scenequality");
+            _viz.Style = style;
+            _viz.Sharp = _quality == "Sharp";
+            _viz.Visibility = Visibility.Visible;
+            VizColors();
+            _viz.Running = true;
+            return;
         }
-        _quad.Visibility = Visibility.Visible;
-        _fx = SceneEffect.Has(style) ? new SceneEffect(style) : null;
-        _quad.Effect = _fx;
-        _quality = Settings.Str("ui.scenequality");
-        CacheMode = _fx != null && ForceStyle == null && _quality != "Sharp" ? Half : null;
-        Array.Clear(_age);
-        Array.Clear(_str);
-        PushColors();
+        Release();
+        (_built, _vec) = (style, style);
         InvalidateVisual();
     }
 
     void Release()
     {
         _built = null;
-        _shader = false;
-        _fx = null;
-        CacheMode = null;
-        if (_quad == null) return;
-        _quad.Effect = null;
-        _quad.Visibility = Visibility.Collapsed;
+        _plasma = false;
+        if (_viz != null) { _viz.Running = false; _viz.Visibility = Visibility.Collapsed; }
     }
 
-    void Push(double now, double dt, double bass)
+    void VizColors()
     {
-        if (_fx == null) return;
-        var kick = bass - _kickAvg;
-        _kickAvg += (bass - _kickAvg) * Math.Min(1, dt * 3);
-        for (var i = 0; i < 4; i++) _age[i] = Math.Min(10, _age[i] + dt);
-        _kickEnv = Math.Max(0, _kickEnv - dt * 4);
-        if (_active && kick > 0.1 && now - _kickAt > 0.16)
+        if (_viz == null) return;
+        var accent = (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
+        var cover = _colors == "accent" ? null : _src;
+        _analyzer ??= new VizAnalyzer();
+        if (_palette == (cover, accent)) return;
+        _palette = (cover, accent);
+        _analyzer.SetPalette((cover == null ? null : VizPalette.Extract(cover)) ?? VizPalette.From(accent));
+    }
+
+    void Feed(double now, double dt)
+    {
+        var f = _viz!.Frame;
+        if (_active) AudioTap.Read(_pcm, _side);
+        else
         {
-            _kickAt = now;
-            _kickN = (_kickN + 1) & 3;
-            _age[_kickN] = 0;
-            _kickEnv = _str[_kickN] = Math.Min(1, kick * 3);
+            Array.Clear(_pcm);
+            Array.Clear(_side);
         }
-        double w = Math.Max(1, ActualWidth), h = Math.Max(1, ActualHeight);
-        var (cx, cy, cr) = Cover?.Invoke() is { } r ? ((r.X + r.Width / 2) / w, (r.Y + r.Height / 2) / h, Math.Max(r.Width, r.Height) / 2 / h) : (0.5, 0.5, 0.12);
-        _fx.SetBands(_smooth);
-        _fx.Set(0, now % 3600, _phase % 3600, w, h);
-        _fx.Set(1, _bass, _mid, _high, _kickEnv);
-        _fx.Set(5, cx, cy, cr, _active ? 0 : 1);
-        _fx.Set(6, _age[0], _age[1], _age[2], _age[3]);
-        _fx.Set(7, _str[0], _str[1], _str[2], _str[3]);
-        _fx.Set(8, _mood.Bright, _mood.Flux, _mood.Tempo, _mood.Beat);
-        _fx.Set(9, _mood.Energy, _mood.Tilt, _mood.Arousal, _mood.Tonal);
-    }
-
-    void PushColors()
-    {
-        if (_fx == null) return;
-        _fx.Set(2, _a.ScR, _a.ScG, _a.ScB, 1);
-        _fx.Set(3, _b.ScR, _b.ScG, _b.ScB, 1);
-        _fx.Set(4, (_a.ScR + _b.ScR) * 0.06, (_a.ScG + _b.ScG) * 0.06, (_a.ScB + _b.ScB) * 0.06, 1);
+        _analyzer!.Update(_pcm, _side, dt, 1.3 * _gain, _active ? Sung?.Invoke() : null);
+        _analyzer.Fill(f);
+        (f.Time, f.Gain) = (now % 3600, 1.3 * _gain);
+        f.Art = _src;
+        f.Cover = Cover?.Invoke();
+        f.Text = Text?.Invoke();
+        _viz.MaxFps = !_active ? 15 : Motion.Lite ? 30 : Math.Min(60, _fps);
     }
 
     public SceneView()
@@ -270,9 +266,7 @@ public class SceneView : FrameworkElement
         Color[] voice = [Lerp(_a, Colors.White, 0.3), _a, Mix(_a, _b), _b];
         double[] voiceAlpha = [0.95, 0.75, 0.6, 0.5], voiceWidth = [3, 2.5, 2, 1.5];
         _voicePens = [.. voice.Select((c, k) => { var p = new Pen(Frozen(new SolidColorBrush(WithAlpha(c, voiceAlpha[k]))), voiceWidth[k]); p.Freeze(); return p; })];
-        _quadFill = Frozen(new RadialGradientBrush(new GradientStopCollection { new(WithAlpha(_a, 0.5), 0), new(WithAlpha(_b, 0.3), 0.6), new(WithAlpha(_b, 0), 1) }));
-        if (_quad != null) _quad.Fill = _quadFill;
-        PushColors();
+        VizColors();
         InvalidateVisual();
     }
 
@@ -328,7 +322,7 @@ public class SceneView : FrameworkElement
     {
         var now = _clock.Elapsed.TotalSeconds;
         var dt = now - _last;
-        var fps = Math.Min(MaxFps, Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, _shader ? 15 : 30));
+        var fps = Math.Min(MaxFps, Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, 30));
         var step = 1 / fps;
         if (now < _next - 0.001) return;
         _next = now - _next > step ? now + step : _next + step;
@@ -337,7 +331,7 @@ public class SceneView : FrameworkElement
         dt = Math.Min(dt, 0.25);
         var style = StyleNow;
         if (style != _built) Rebuild(style);
-        else if (_shader && Settings.Str("ui.scenequality") != _quality) Rebuild(style);
+        else if (_plasma && Settings.Str("ui.scenequality") != _quality) Rebuild(style);
         if (_active)
         {
             var bands = Read();
@@ -372,7 +366,7 @@ public class SceneView : FrameworkElement
         if (_fillA != null)
         {
             double sat = Math.Round(_mood.Arousal * 4), wm = Math.Round((_mood.Bright - 0.5) * 8);
-            var tint = _shader ? 0 : 1 + (int)sat * 16 + (int)wm + 4;
+            var tint = _plasma ? 0 : 1 + (int)sat * 16 + (int)wm + 4;
             if (tint != _tint)
             {
                 _tint = tint;
@@ -385,7 +379,7 @@ public class SceneView : FrameworkElement
             case "Bio": MoveMotes(dt); break;
             case "Ripple": MoveRings(dt, now); break;
         }
-        if (_shader) Push(now, dt, bass);
+        if (_plasma) Feed(now, dt);
         else InvalidateVisual();
     }
 
@@ -393,7 +387,7 @@ public class SceneView : FrameworkElement
     {
         if (!_hooked || ActualWidth <= 0 || !Shown) return;
         if (_fillA == null) SetCover(null);
-        if (_shader) return;
+        if (_plasma) return;
         double w = ActualWidth, h = ActualHeight;
         switch (_vec)
         {

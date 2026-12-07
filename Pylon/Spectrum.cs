@@ -214,7 +214,7 @@ public class Spectrum : FrameworkElement
 public static class AudioTap
 {
     const int Rate = 48000, N = 2048;
-    static readonly float[] Ring = new float[N];
+    static readonly float[] Ring = new float[N], Side = new float[N];
     static readonly object Gate = new();
     static int _pos, _users, _gen;
 
@@ -257,7 +257,7 @@ public static class AudioTap
         _thread = new Thread(() =>
         {
             old?.Join(1000); // the old capture stops writing before the new one starts
-            lock (Gate) Array.Clear(Ring);
+            Clear();
             Loop(gen);
         }) { IsBackground = true, Name = "Spectrum capture" };
         _thread.Start();
@@ -273,7 +273,28 @@ public static class AudioTap
     {
         if (--_users > 0) return;
         _gen++; // the capture thread sees the change and exits
-        lock (Gate) Array.Clear(Ring);
+        Clear();
+    }
+
+    static void Clear()
+    {
+        lock (Gate)
+        {
+            Array.Clear(Ring);
+            Array.Clear(Side);
+        }
+    }
+
+    internal static void Read(float[] mid, float[] side)
+    {
+        var k = (float)(1 / Math.Max(_target != 0 ? 1 : Math.Pow(Volume, 3), 1e-6));
+        lock (Gate)
+            for (var i = 0; i < N; i++)
+            {
+                var j = (_pos + i) % N;
+                mid[i] = Ring[j] * k;
+                side[i] = Side[j] * k;
+            }
     }
 
     /// <summary>Log-spaced band levels 40 Hz … 16 kHz, 0..1.</summary>
@@ -368,7 +389,8 @@ public static class AudioTap
                     lock (Gate)
                         for (var f = 0; f < frames; f++)
                         {
-                            Ring[_pos] = (flags & 2) != 0 ? 0 : (BitConverter.Int32BitsToSingle(Marshal.ReadInt32(data, f * 8)) + BitConverter.Int32BitsToSingle(Marshal.ReadInt32(data, f * 8 + 4))) / 2; // 2 = silent
+                            float l = (flags & 2) != 0 ? 0 : BitConverter.Int32BitsToSingle(Marshal.ReadInt32(data, f * 8)), r = (flags & 2) != 0 ? 0 : BitConverter.Int32BitsToSingle(Marshal.ReadInt32(data, f * 8 + 4)); // 2 = silent
+                            (Ring[_pos], Side[_pos]) = ((l + r) / 2, (l - r) / 2);
                             _pos = (_pos + 1) % N;
                         }
                     capture.ReleaseBuffer(frames);
