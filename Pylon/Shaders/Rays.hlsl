@@ -10,46 +10,50 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
     float high = C1.z;
     float kick = C1.w;
     float idle = C5.w;
+    float bright = C8.x;
+    float flux = C8.y;
+    float tempo = C8.z;
+    float beat = C8.w;
+    float energy = C9.x;
+    float tilt = C9.y;
+    float arousal = C9.z;
+    float tonal = C9.w;
 
     float2 p = (uv - 0.5) * float2(aspect, 1.0);
     float2 cov = (C5.xy - 0.5) * float2(aspect, 1.0);
-    float covR = C5.z;
+    float rd = length(p - cov);
 
-    float2 d = p - cov;
-    float rd = length(d);
-    float ang = atan2(d.y, d.x) / TAU + 0.5;
-    float rot = ph * 0.02 + t * 0.004;
+    float2 src = float2(0.0 + 0.12 * sin(ph * 0.05 * (0.5 + tempo)), -0.58);
+    float2 d = p - src;
+    float dist = length(d);
+    float ang = atan2(d.x, d.y);
 
-    float rip = 0.0;
-    [unroll]
-    for (int k = 0; k < 4; k++)
-    {
-        float age = C6[k];
-        float x = rd - (covR + age * 0.8);
-        rip += C7[k] * exp(-age * 1.8) * exp(-x * x * 120.0);
-    }
+    float pulse = pow(1.0 - beat, 3.0);
+    float sw = 0.18 * sin(t * 0.3 * (0.5 + tempo) + ang * 2.0) + 0.1 * sin(beat * TAU) * arousal;
+    float s = ang + sw;
+    float freq = lerp(9.0, 20.0, tilt);
+    float n1 = vnoise(float2(s * freq + 9.0, t * 0.15 * (0.5 + tempo)));
+    float n2 = vnoise(float2(s * freq * 0.5 + 30.0, -t * 0.1));
+    float st = 0.5 + 0.5 * sin(s * freq * 1.6 + n2 * 4.0);
+    float ray = saturate((0.55 * n1 + 0.45 * st) * 1.5 - 0.15);
+    ray = pow(ray, lerp(1.4, 2.6, arousal));
+    float bnd = bandAt(abs(frac(s * 0.8 + 0.5) * 2.0 - 1.0));
+    float len = 0.7 + 0.4 * energy + 0.3 * bass + 0.25 * kick + 0.2 * pulse * arousal;
+    float fall = exp(-dist / len * 1.3) * smoothstep(0.0, 0.1, dist);
+    float cone = smoothstep(1.2, 0.3, abs(ang));
+    float3 warm = lerp(float3(1.0, 0.8, 0.55), float3(0.7, 0.88, 1.0), bright);
+    float3 rc = lerp(pal(0.2 + 0.6 * n2), warm, 0.3);
+    float3 col = rc * ray * fall * cone * (1.5 + 0.8 * bnd + 0.4 * mid);
+    col += warm * ray * ray * fall * cone * (0.5 * high + 0.8 * flux);
+    float glow = exp(-dist * lerp(2.0, 3.2, arousal)) * (0.35 + 0.4 * bass + 0.4 * kick + 0.2 * pulse);
+    float haze = (0.6 + 0.4 * sin(p.x * 4.0 + t * 0.1) * sin(p.y * 3.0 - ph * 0.02)) * exp(-dist * 1.1) * 0.18;
+    col += pal(0.5) * (glow + haze * (0.5 + energy));
+    col += warm * exp(-dist * 10.0) * (0.6 + 0.8 * kick);
 
-    float a1 = ang * 26.0 + rot * 26.0;
-    float a2 = ang * 11.0 - rot * 17.0;
-    float n1 = 0.5 + 0.5 * simplex2(float2(a1, t * 0.05 + ph * 0.1));
-    float n2 = 0.5 + 0.5 * simplex2(float2(a2 + 9.0, -t * 0.03));
-    float ray = pow(saturate(0.65 * n1 + 0.45 * n2), 2.2);
-
-    float bnd = bandAt(abs(frac(ang * 2.0 + rot) * 2.0 - 1.0));
-    float reach = covR * 1.15 + lerp(0.15 + 0.7 * bnd * (0.6 + 0.6 * bass) + 0.25 * kick, 0.12 + 0.1 * n1, idle);
-    float ex = max(rd - covR, 0.0);
-    float fall = exp(-ex / max(reach - covR, 0.05) * 2.2);
-    float fade = smoothstep(covR * 0.9, covR * 1.25, rd);
-
-    float3 rc = pal(0.25 + 0.6 * n2 + 0.2 * ex);
-    float3 col = rc * ray * fall * fade * (0.55 + 0.6 * bnd + 0.3 * mid);
-    col += lerp(C2.rgb, float3(1, 1, 1), 0.4) * ray * ray * fall * fade * high * 0.4;
-    col += pal(0.5) * exp(-ex * 5.0) * fade * (0.12 + 0.3 * bass + 0.25 * kick);
-    col += pal(0.85) * rip * 0.4;
-
-    float2 qq = uv - 0.5;
-    col *= 0.85 * (1.0 - 1.1 * dot(qq, qq));
-    col *= lerp(1.0, 0.7, idle);
-
+    col *= lerp(1.0, 0.5, smoothstep(0.35, 0.55, uv.x));
+    col *= lerp(0.35, 1.0, smoothstep(C5.z * 0.9, C5.z * 1.6, rd));
+    col *= lerp(1.0, 0.7, idle) * lerp(0.9, 1.1, arousal);
+    float2 q = uv - 0.5;
+    col *= 0.85 * (1.0 - 1.1 * dot(q, q));
     return finish(col, uv);
 }

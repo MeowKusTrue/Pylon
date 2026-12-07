@@ -63,10 +63,10 @@ public class SceneView : FrameworkElement
         _gain = Math.Clamp(Settings.Num("ui.scenegain"), 0.5, 2);
     }
 
-    public static string Style => Settings.Str("ui.scene") is "Flow" ? "Ether" : Settings.Str("ui.scene");
+    public static string Style => Settings.Str("ui.scene") is "Flow" or "Orbits" or "Crown" or "Silk" or "Chrome" or "Ether" or "Haze" or "Plasma" or "Helix" or "Particles" or "Beams" or "Pillar" or "Prism" or "Lines" or "Grid" or "Shapes" or "Veil" ? "Bio" : Settings.Str("ui.scene");
     public static bool On => !PowerPolicy.Economy && Style != "Off" && Settings.Find("ui.scene")!.Options.Contains(Style);
 
-    static readonly HashSet<string> ShaderStyles = ["Silk", "Aurora", "Rings", "Chrome", "Ether", "Orb", "Haze", "Plasma", "Helix", "Particles", "Beams", "Rays", "Pillar", "Prism", "Strands", "Lines", "Grid", "Shapes", "Veil"];
+    static readonly HashSet<string> ShaderStyles = ["Aurora", "Rings", "Orb", "Rays", "Strands", "Crystal"];
     static readonly BitmapCache Half = new(0.5);
     System.Windows.Shapes.Rectangle? _quad;
     SceneEffect? _fx;
@@ -74,9 +74,16 @@ public class SceneView : FrameworkElement
     string? _built;
     string _quality = "";
     bool _shader;
+    string _vec = "";
     double _kickAvg, _kickAt, _kickEnv;
     readonly double[] _age = new double[4], _str = new double[4];
     int _kickN;
+    readonly SceneMood _mood = new();
+    static readonly double[] Quiet = new double[Bands];
+    Color _baseA = Colors.Orange, _baseB = Colors.DeepPink;
+    int _tint;
+
+    public string MoodState() => _mood.DebugState();
 
     static SceneView() => Half.Freeze();
 
@@ -91,7 +98,8 @@ public class SceneView : FrameworkElement
     void Rebuild(string style)
     {
         _built = style;
-        _shader = ShaderStyles.Contains(style);
+        _shader = ShaderStyles.Contains(style) && SceneEffect.Has(style);
+        _vec = _shader ? "" : ShaderStyles.Contains(style) ? "Bio" : style;
         if (!_shader) { Release(); _built = style; InvalidateVisual(); return; }
         if (_fillA == null) SetCover(null);
         if (_quad == null)
@@ -144,6 +152,8 @@ public class SceneView : FrameworkElement
         _fx.Set(5, cx, cy, cr, _active ? 0 : 1);
         _fx.Set(6, _age[0], _age[1], _age[2], _age[3]);
         _fx.Set(7, _str[0], _str[1], _str[2], _str[3]);
+        _fx.Set(8, _mood.Bright, _mood.Flux, _mood.Tempo, _mood.Beat);
+        _fx.Set(9, _mood.Energy, _mood.Tilt, _mood.Arousal, _mood.Tonal);
     }
 
     void PushColors()
@@ -208,6 +218,18 @@ public class SceneView : FrameworkElement
         _src = cover;
         _colors = Settings.Str("ui.scenecolors");
         (_a, _b) = cover == null || _colors == "accent" ? (accent, Shift(accent)) : Palette(cover, accent);
+        (_baseA, _baseB, _tint) = (_a, _b, 0);
+        Build();
+    }
+
+    static Color Tint(Color c, double arousal, double warm)
+    {
+        double l = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B, s = 0.85 + 0.3 * arousal, k = 0.92 + 0.16 * arousal;
+        return Color.FromRgb((byte)Math.Clamp((l + (c.R - l) * s) * k * (1 - warm), 0, 255), (byte)Math.Clamp((l + (c.G - l) * s) * k, 0, 255), (byte)Math.Clamp((l + (c.B - l) * s) * k * (1 + warm), 0, 255));
+    }
+
+    void Build()
+    {
         var clear = Color.FromArgb(0, _a.R, _a.G, _a.B);
         _fillA = Frozen(new SolidColorBrush(_a));
         _fillB = Frozen(new SolidColorBrush(_b));
@@ -319,23 +341,27 @@ public class SceneView : FrameworkElement
         if (_active)
         {
             var bands = Read();
+            _mood.Update(bands, now);
             var fall = 0.02 * dt * 60;
             for (var i = 0; i < Bands; i++)
             {
-                var v = Math.Min(1, bands[i] * _gain);
+                var v = Math.Min(1, bands[i] * _gain * _mood.Gain);
                 _levels[i] = v > _levels[i] ? _levels[i] + (v - _levels[i]) * 0.55 : Math.Max(v, _levels[i] - fall);
             }
         }
         else
+        {
+            _mood.Update(Quiet, now);
             for (var i = 0; i < Bands; i++) // paused: a slow breathing, levels ease into it
             {
                 var x = i / (double)Bands;
                 var goal = 0.10 + 0.06 * Math.Sin(now * 1.1 + x * 6) + 0.04 * Math.Sin(now * 0.6 - x * 11);
                 _levels[i] += (goal - _levels[i]) * Math.Min(1, dt * 2.5);
             }
+        }
         var bass = (_levels[0] + _levels[1] + _levels[2] + _levels[3]) / 4;
         _bass += (bass - _bass) * Math.Min(1, dt * (bass > _bass ? 12 : 3));
-        _phase += dt * (0.25 + 1.2 * _bass);
+        _phase += dt * (0.25 + 1.2 * _bass) * (0.5 + _mood.Tempo);
         double mid = 0, high = 0;
         for (var i = 6; i < 22; i++) mid += _levels[i] / 16;
         for (var i = 22; i < Bands; i++) high += _levels[i] / (Bands - 22);
@@ -343,11 +369,21 @@ public class SceneView : FrameworkElement
         _high += (high - _high) * Math.Min(1, dt * 4);
         for (var i = 0; i < Bands; i++) // neighbours averaged: rims swell in waves, not spikes
             _smooth[i] = (_levels[Math.Max(0, i - 2)] + 2 * _levels[Math.Max(0, i - 1)] + 3 * _levels[i] + 2 * _levels[Math.Min(Bands - 1, i + 1)] + _levels[Math.Min(Bands - 1, i + 2)]) / 9;
-        switch (StyleNow)
+        if (_fillA != null)
+        {
+            double sat = Math.Round(_mood.Arousal * 4), wm = Math.Round((_mood.Bright - 0.5) * 8);
+            var tint = _shader ? 0 : 1 + (int)sat * 16 + (int)wm + 4;
+            if (tint != _tint)
+            {
+                _tint = tint;
+                (_a, _b) = tint == 0 ? (_baseA, _baseB) : (Tint(_baseA, sat / 4, wm / 8 * 0.16), Tint(_baseB, sat / 4, wm / 8 * 0.16));
+                Build();
+            }
+        }
+        switch (_vec)
         {
             case "Bio": MoveMotes(dt); break;
             case "Ripple": MoveRings(dt, now); break;
-            case "Orbits": MoveOrbits(dt); break;
         }
         if (_shader) Push(now, dt, bass);
         else InvalidateVisual();
@@ -359,7 +395,7 @@ public class SceneView : FrameworkElement
         if (_fillA == null) SetCover(null);
         if (_shader) return;
         double w = ActualWidth, h = ActualHeight;
-        switch (StyleNow)
+        switch (_vec)
         {
             case "Bio": Bio(dc, w, h); break;
             case "Wave": Wave(dc, w, h); break;
@@ -368,9 +404,7 @@ public class SceneView : FrameworkElement
             case "Radial": Radial(dc, w, h); break;
             case "Horizon": Horizon(dc, w, h); break;
             case "Liquid": Liquid(dc, w, h); break;
-            case "Crown": Crown(dc, w, h); break;
             case "Voice": Voice(dc, w, h); break;
-            case "Orbits": Orbits(dc, w, h); break;
         }
     }
 
@@ -387,7 +421,7 @@ public class SceneView : FrameworkElement
         for (var i = 0; i < _motes.Length; i++)
         {
             ref var m = ref _motes[i];
-            m.Dist += dt * m.Speed * (0.06 + 0.35 * (_mid + _bass));
+            m.Dist += dt * m.Speed * (0.06 + 0.35 * (_mid + _bass)) * (0.5 + _mood.Tempo);
             if (m.Speed > 0 && m.Dist < 1) continue;
             m = new Mote { Angle = _rnd.NextDouble() * 2 * Math.PI, Dist = m.Speed == 0 ? _rnd.NextDouble() : 0, Speed = 0.5 + _rnd.NextDouble(), Size = 1.2 + _rnd.NextDouble() * 2.2 };
         }
@@ -517,7 +551,7 @@ public class SceneView : FrameworkElement
         for (var i = _rings.Count - 1; i >= 0; i--)
         {
             var g = _rings[i];
-            g.R += dt * r0 * (0.9 + _bass);
+            g.R += dt * r0 * (0.9 + _bass) * (0.7 + 0.6 * _mood.Tempo);
             g.Life -= dt * 0.55;
             if (g.Life <= 0) _rings.RemoveAt(i);
             else _rings[i] = g;
@@ -588,11 +622,10 @@ public class SceneView : FrameworkElement
         dc.DrawGeometry(_reflection, null, mirror);
     }
 
-    // ───────── Liquid, Crown, Voice, Orbits ─────────
+    // ───────── Liquid, Voice ─────────
 
     Brush[] _liquid = [];
     Pen[] _voicePens = [];
-    readonly double[] _orbit = new double[6];
 
     /// <summary>Five large soft blobs drifting on slow orbits round the cover; the bass swells them.</summary>
     void Liquid(DrawingContext dc, double w, double h)
@@ -605,35 +638,6 @@ public class SceneView : FrameworkElement
             var r = r0 * (1.4 + 0.15 * k) * (1 + 0.35 * _bass);
             dc.DrawEllipse(_liquid[k], null, p, r, r);
         }
-    }
-
-    /// <summary>A circular spectrum of dots (72 spokes, 1 to 7 dots each) round the cover, over a glow that pulses with the bass.</summary>
-    void Crown(DrawingContext dc, double w, double h)
-    {
-        var (c, r0) = Center(w, h);
-        var s = Math.Clamp(r0 / 170, 0.6, 2);
-        var glow = r0 * (1.5 + 0.5 * _bass);
-        dc.DrawEllipse(_glow, null, c, glow, glow);
-        double dr = 2.4 * s, step = 7 * s, rot = _phase * 0.1;
-        var geo = new StreamGeometry();
-        using (var g = geo.Open())
-            for (var k = 0; k < 72; k++)
-            {
-                var f = k / 72.0;
-                var n = Math.Clamp(1 + (int)(_levels[(int)((f < 0.5 ? f * 2 : (1 - f) * 2) * (Bands - 1))] * 9), 1, 7);
-                var ang = -Math.PI / 2 + 2 * Math.PI * f + rot;
-                double cos = Math.Cos(ang), sin = Math.Sin(ang);
-                for (var j = 0; j < n; j++)
-                {
-                    var d = r0 * 1.12 + j * step;
-                    double x = c.X + cos * d, y = c.Y + sin * d;
-                    g.BeginFigure(new Point(x - dr, y), true, true);
-                    g.ArcTo(new Point(x + dr, y), new Size(dr, dr), 0, false, SweepDirection.Clockwise, false, false);
-                    g.ArcTo(new Point(x - dr, y), new Size(dr, dr), 0, false, SweepDirection.Clockwise, false, false);
-                }
-            }
-        geo.Freeze();
-        dc.DrawGeometry(_bar, null, geo);
     }
 
     /// <summary>Four sine lines across the stage, centred on the cover; the ends die away, the bass and mids set the swing.</summary>
@@ -661,29 +665,6 @@ public class SceneView : FrameworkElement
             }
             geo.Freeze();
             dc.DrawGeometry(null, _voicePens[k], geo);
-        }
-    }
-
-    /// <summary>Orbits: each ring of particles turns at the speed of its part of the spectrum.</summary>
-    void MoveOrbits(double dt)
-    {
-        for (var o = 0; o < _orbit.Length; o++)
-            _orbit[o] += dt * (0.25 + 1.6 * _smooth[o * 8 + 4]) * (0.8 + 0.1 * o) * (o % 2 == 0 ? 1 : -1);
-    }
-
-    /// <summary>90 particles on 6 tilted ellipses round the cover; size follows the bands, the bass pushes the orbits out.</summary>
-    void Orbits(DrawingContext dc, double w, double h)
-    {
-        var (c, r0) = Center(w, h);
-        var s = Math.Clamp(r0 / 170, 0.6, 2);
-        for (var j = 0; j < 90; j++)
-        {
-            int o = j % 6;
-            var a = _orbit[o] + (j / 6) * 2 * Math.PI / 15 + o * 0.7;
-            var rx = r0 * (1.25 + 0.2 * o) + _bass * 14 * s;
-            double x = rx * Math.Cos(a), y = rx * 0.85 * Math.Sin(a), tilt = o * 0.5, ct = Math.Cos(tilt), st = Math.Sin(tilt);
-            var r = (1.4 + _levels[j * Bands / 90] * 3.2) * s;
-            dc.DrawEllipse(o % 2 == 0 ? _dot : _fillB, null, new Point(c.X + x * ct - y * st, c.Y + x * st + y * ct), r, r);
         }
     }
 

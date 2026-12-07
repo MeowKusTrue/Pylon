@@ -3,6 +3,18 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.8
+
+<!-- ru -->
+- Главное меню больше не прилегает вплотную к левой панели.
+- Визуализация за обложкой: оставлены Мягкое сияние, Кольца, Орб, Лучи света, Нити и новый Кристалл; убраны Орбиты, Корона и остальные шейдерные сцены. Выбранные убранные стили заменяются на Био.
+- Визуализация слушает не только громкость: тембр, темп и удары, настроение, баланс низов и верха, тональность; громкость трека не меняет вид.
+
+<!-- en -->
+- The main menu no longer sits flush against the left panel.
+- Visualizer behind the cover: kept Soft Aurora, Rings, Orb, Light Rays, Strands and the new Crystal ball; removed Orbits, Crown and the other shader scenes. A removed style that was selected becomes Bio.
+- The visualizer listens to more than loudness: timbre, tempo and beats, mood, bass/treble balance and tonality; the track volume does not change how it looks.
+
 ## 2.3.7
 
 <!-- ru -->

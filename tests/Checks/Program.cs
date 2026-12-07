@@ -983,6 +983,26 @@ Check("isolated data profiles cannot alter the Windows shell", !ShellRegistratio
     StartupOptions.Initialize([]); Settings.Load();
 }
 
+{
+    static SceneMood Run(Func<int, double[]> frame, double seconds = 8)
+    {
+        var mood = new SceneMood();
+        var rnd = new Random(3);
+        for (var k = 0; k < seconds * 60; k++) mood.Update(frame(k), k / 60.0);
+        return mood;
+    }
+    var rng = new Random(5);
+    var noise = Run(_ => Enumerable.Range(0, 48).Select(j => 0.2 + 0.6 * rng.NextDouble()).ToArray());
+    var sine = Run(_ => Enumerable.Range(0, 48).Select(i => i == 20 ? 0.8 : 0.0).ToArray());
+    Check("mood: noise is not tonal, a pure band is", noise.Tonal < 0.4 && sine.Tonal > 0.6, $"{noise.Tonal:0.00} {sine.Tonal:0.00}");
+    double[] Tick(int k, double amp) => Enumerable.Range(0, 48).Select(i => (k % 30 < 2 ? 0.9 : 0.3) * amp * (1 - i / 96.0)).ToArray();
+    var ticks = Run(k => Tick(k, 1), 10);
+    Check("mood: 120 BPM ticks give tempo 0.667", Math.Abs(ticks.Tempo - 120 / 180.0) < 0.05, $"{ticks.Tempo:0.000}");
+    var loud = Run(k => Tick(k, 1), 6);
+    var quiet = Run(k => Tick(k, 0.5), 6);
+    Check("mood: doubling the amplitude keeps bright and tilt", Math.Abs(loud.Bright - quiet.Bright) < 0.05 && Math.Abs(loud.Tilt - quiet.Tilt) < 0.05, $"{loud.Bright:0.00}/{quiet.Bright:0.00} {loud.Tilt:0.00}/{quiet.Tilt:0.00}");
+}
+
 Console.WriteLine(failed == 0 ? "all checks passed" : $"{failed} check(s) failed");
 return failed == 0 ? 0 : 1;
 

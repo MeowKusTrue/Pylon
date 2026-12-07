@@ -6,63 +6,54 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
     float ph = C0.y;
     float aspect = C0.z / C0.w;
     float bass = C1.x;
-    float mid = C1.y;
     float high = C1.z;
     float kick = C1.w;
     float idle = C5.w;
+    float bright = C8.x;
+    float flux = C8.y;
+    float tempo = C8.z;
+    float beat = C8.w;
+    float arousal = C9.z;
+    float tonal = C9.w;
 
     float2 p = (uv - 0.5) * float2(aspect, 1.0);
     float2 cov = (C5.xy - 0.5) * float2(aspect, 1.0);
     float covR = C5.z;
-
     float2 d = p - cov;
     float rd = length(d);
+    float ang = atan2(d.y, d.x);
+    float an = ang / TAU + 0.5;
 
-    float breathe = 0.02 * sin(t * 0.6);
-    float R = covR * (1.35 + breathe + lerp(0.1 * bass + 0.12 * kick, 0.0, idle));
-    float rn = rd / R;
+    float pulse = pow(1.0 - beat, 3.0);
+    float R = covR * (1.3 + 0.02 * sin(t * (0.5 + tempo)) + lerp(0.1 * bass + 0.1 * kick + 0.05 * pulse * arousal, 0.0, idle));
+    float w = lerp(0.03, 0.012, arousal) * (1.0 + 0.6 * bass);
+    w *= 1.0 + 0.25 * (1.0 - tonal) * sin(ang * 9.0 + t * 2.0 * tempo);
+    float x = rd - R;
+    float core = exp(-x * x / (w * w));
+    float hal = exp(-abs(x) * lerp(9.0, 16.0, arousal));
 
-    float rip = 0.0;
-    [unroll]
-    for (int k = 0; k < 4; k++)
-    {
-        float age = C6[k];
-        float x = rd - (R + age * 0.35);
-        rip += C7[k] * exp(-age * 1.8) * exp(-x * x * 400.0);
-    }
+    float sp = ph * 0.05 * (0.5 + tempo) + t * 0.02;
+    float hue = frac(an + sp) * 2.0;
+    hue = abs(hue - 1.0) + 0.1 * simplex2(float2(an * 5.0, t * 0.1)) + (bright - 0.5) * 0.2;
+    float3 rc = pal(hue);
+    rc = lerp(rc, rc.bgr, saturate(bright * 0.3));
 
-    float inside = step(rn, 1.0);
-    float z = sqrt(saturate(1.0 - rn * rn));
-    float3 n = float3(d / R, z);
+    float head = frac(sp * 6.0 * (0.6 + tempo) + t * 0.05 * (0.5 + tempo));
+    float da = frac(an - head);
+    float tail = exp(-da * lerp(4.0, 9.0, arousal)) * step(0.0001, da);
+    float spot = exp(-min(da, 1.0 - da) * min(da, 1.0 - da) * 6000.0);
 
-    float flow = ph * 0.35 + t * 0.03;
-    float3 q = n * (1.6 + 0.8 * mid) + float3(flow, -flow * 0.7, flow * 0.5);
-    float a = simplex3(q);
-    float nz = 0.5 + 0.5 * a;
+    float bnd = bandAt(abs(frac(an * 2.0) * 2.0 - 1.0));
+    float3 warm = lerp(float3(1.0, 0.85, 0.65), float3(0.75, 0.9, 1.0), bright);
+    float3 col = rc * core * (0.55 + 0.35 * bnd + 0.3 * pulse);
+    col += rc * hal * (0.22 + 0.2 * bass + 0.12 * flux);
+    col += rc * hal * 0.12 * (1.0 - step(0.0, x)) * 1.5;
+    col += warm * (tail * core * 0.8 + tail * hal * 0.3 + spot * hal * 1.2) * (0.5 + 0.5 * arousal);
+    col += warm * core * flux * 0.3 * high;
+    col *= lerp(1.0, 0.7, idle);
+    col *= smoothstep(covR * 0.95, covR * 1.15, rd);
 
-    float3 L = normalize(float3(-0.5, 0.6, 0.65));
-    float diff = saturate(dot(n, L) * 0.5 + 0.5);
-    float fres = (1.0 - z) * (1.0 - z);
-
-    float3 body = pal(0.15 + 0.7 * nz) * (0.25 + 0.55 * diff) * (0.6 + 0.6 * nz);
-    body += C3.rgb * fres * (0.5 + 0.6 * bass + 0.4 * high);
-    body *= smoothstep(0.0, 0.75, rn) * 0.9 + 0.1;
-    float3 col = body * inside * 0.75;
-
-    float out_ = max(rd - R, 0.0);
-    float glow = exp(-out_ * (7.0 - 3.0 * bass)) * (1.0 - inside);
-    float edge = exp(-abs(rd - R) * 40.0);
-    col += pal(0.5 + 0.4 * nz) * glow * (0.35 + 0.5 * bass + 0.4 * kick);
-    col += lerp(C2.rgb, float3(1, 1, 1), 0.4) * edge * (0.25 + 0.4 * high);
-    col += pal(0.85) * rip * 0.5;
-
-    float ang = atan2(d.y, d.x) / TAU + 0.5;
-    float bnd = bandAt(abs(frac(ang * 2.0) * 2.0 - 1.0));
-    col += C3.rgb * exp(-out_ * 12.0) * bnd * 0.35 * (1.0 - inside);
-
-    float2 qq = uv - 0.5;
-    col *= 0.8 * (1.0 - 1.1 * dot(qq, qq));
-    col *= lerp(1.0, 0.75, idle);
-
+    float2 q = uv - 0.5;
+    col *= 0.85 * (1.0 - 1.1 * dot(q, q));
     return finish(col, uv);
 }

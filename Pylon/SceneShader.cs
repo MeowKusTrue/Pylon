@@ -6,14 +6,14 @@ using System.Windows.Media.Imaging;
 
 namespace Pylon;
 
-/// <summary>GPU background of a visualizer scene: a ps_3_0 shader (Shaders/&lt;Id&gt;.ps) fed with constants c0..c7 and a 64x1 band texture on s1.</summary>
+/// <summary>GPU background of a visualizer scene: a ps_3_0 shader (Shaders/&lt;Id&gt;.ps) fed with constants c0..c9 and a 64x1 band texture on s1.</summary>
 public sealed class SceneEffect : ShaderEffect
 {
     public const int Texels = 64;
     static readonly Dictionary<string, PixelShader?> Cache = [];
     static readonly DependencyProperty InputProp = RegisterPixelShaderSamplerProperty("Input", typeof(SceneEffect), 0);
     static readonly DependencyProperty BandsProp = RegisterPixelShaderSamplerProperty("Bands", typeof(SceneEffect), 1);
-    static readonly DependencyProperty[] Regs = [.. Enumerable.Range(0, 8).Select(i =>
+    static readonly DependencyProperty[] Regs = [.. Enumerable.Range(0, 10).Select(i =>
         DependencyProperty.Register("C" + i, typeof(Point4D), typeof(SceneEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(i))))];
 
     readonly WriteableBitmap _tex = new(Texels, 1, 96, 96, PixelFormats.Bgra32, null);

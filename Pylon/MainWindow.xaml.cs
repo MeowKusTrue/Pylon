@@ -3841,7 +3841,7 @@ public partial class MainWindow : Window
             Placement = below ? (anchor.IsDescendantOf(Sidebar) ? PlacementMode.Right : PlacementMode.Bottom) : PlacementMode.Top,
             VerticalOffset = below ? 12 : -4,
         };
-        if (cm.Placement == PlacementMode.Right) cm.HorizontalOffset = 10;
+        if (cm.Placement == PlacementMode.Right || cm.Placement == PlacementMode.Bottom && anchor.TranslatePoint(new Point(), this).X < 150) cm.HorizontalOffset = 10;
         // it stays inside the window and scrolls (24 of its height is the shadow's margin)
         var top = anchor.TranslatePoint(new Point(), this).Y;
         var room = cm.Placement switch { PlacementMode.Top => top, PlacementMode.Bottom => ActualHeight - top - anchor.ActualHeight - 12, _ => ActualHeight - top } + 24 - 8;

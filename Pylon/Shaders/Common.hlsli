@@ -9,6 +9,8 @@ float4 C4 : register(c4);
 float4 C5 : register(c5);
 float4 C6 : register(c6);
 float4 C7 : register(c7);
+float4 C8 : register(c8);
+float4 C9 : register(c9);
 
 static const float TAU = 6.2831853;
 

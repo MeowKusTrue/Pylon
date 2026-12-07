@@ -468,7 +468,7 @@ public static class Settings
                 Seg("ui.musicbg", "Behind the music", "Blurred cover", "Theme color", "Cover color", "Blurred cover"),
                 T("ui.livebg", "Live background", true, "The blurred picture behind music and video slowly drifts.")),
             Sec("Visualization",
-                C("ui.scene", "Behind the cover", "Off", ["Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon", "Liquid", "Rings", "Crown", "Voice", "Orbits", "Silk", "Chrome", "Ether", "Orb", "Haze", "Plasma", "Helix", "Particles", "Beams", "Rays", "Pillar", "Prism", "Strands", "Lines", "Grid", "Shapes", "Veil"],
+                C("ui.scene", "Behind the cover", "Off", ["Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon", "Liquid", "Rings", "Voice", "Orb", "Rays", "Strands", "Crystal"],
                     "Animation behind the cover while music plays, in the cover's colors."),
                 C("ui.spectrumstyle", "Under the cover", "Bars", ["Off", "Bars", "Mirror", "Wave", "Pulse"], "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."),
                 S("ui.sceneopacity", "Brightness", 0.75, 0.2, 1, 0.05, ""),

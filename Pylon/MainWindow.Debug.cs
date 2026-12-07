@@ -24,7 +24,7 @@ public partial class MainWindow
     /// <summary>
     /// Debug-only UI test hook: PYLON_SNAP=out.png renders the window to a PNG (no input injection, no focus needed) and exits.
     /// PYLON_SNAP_DO is a ';'-separated script: library:Videos | folder:&lt;dir&gt; | row:&lt;title&gt; | menu | ctx | search:&lt;text&gt; |
-    /// set:key=value | screen:&lt;file&gt; (PrintWindow, shows shaders) | onscreen (move the off-screen test window onto the desktop, behind others: ps_3_0 effects need a display) | scenestate | scenebench:&lt;sec&gt; | settings:Category | fx:audio|video | mini | minimal | customize | hotkeys | onboarding | about | wait:&lt;sec&gt; | dialog:playlist|stream|subs
+    /// set:key=value | screen:&lt;file&gt; (PrintWindow, shows shaders) | onscreen (move the off-screen test window onto the desktop, behind others: ps_3_0 effects need a display) | scenestate | moodstate | scenebench:&lt;sec&gt; | settings:Category | fx:audio|video | mini | minimal | customize | hotkeys | onboarding | about | wait:&lt;sec&gt; | dialog:playlist|stream|subs
     /// </summary>
     async void DebugSnapshot()
     {
@@ -860,6 +860,9 @@ public partial class MainWindow
                     break;
                 case "scenestate":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.DebugState() + Environment.NewLine);
+                    break;
+                case "moodstate":
+                    File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.MoodState() + Environment.NewLine);
                     break;
                 case "lyricsstate":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), LyricsPane.DebugState() + Environment.NewLine);
