@@ -192,6 +192,7 @@ public partial class MainWindow
                 r.RefreshAudio();
             }, check: Spectrum.On),
         };
+        if (r.LineAtMouse is { } line) items.Insert(3, Item("Copy line", "copy", null, () => CopyText(line)));
         if (r.VolumePercent is { } volume) items.Add(Item(L.F("Volume {0}%", volume), "speaker-high", null, () => { }, enabled: false));
         items.Add(Item("Find in my library", "magnifying-glass", null, () => FindInLibrary(title)));
         ShowAtMouse(items);

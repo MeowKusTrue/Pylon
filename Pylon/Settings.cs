@@ -45,7 +45,7 @@ public static class Settings
 
     /// <summary>Every value the user changed (for the problem report, which drops anything secret).</summary>
     public static IReadOnlyDictionary<string, string> Changed_ => _values;
-    static readonly DispatcherTimer SaveTimer = new(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => Save(), Dispatcher.CurrentDispatcher) { IsEnabled = false };
+    static readonly DispatcherTimer SaveTimer = new(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => SaveAsync(), Dispatcher.CurrentDispatcher) { IsEnabled = false };
 
     /// <summary>Raised on the UI thread with the changed key (or "*" after a reset).</summary>
     public static event Action<string>? Changed;
@@ -67,24 +67,52 @@ public static class Settings
         return values;
     }
 
+    static readonly object SaveLock = new();
+    static long _version, _written;
+
+    static void Write(string json, long version)
+    {
+        lock (SaveLock)
+        {
+            if (version <= _written) return;
+            // through a temp file: a full disk or a crash mid-write must not leave a cut-off settings.json (that reset everything)
+            var tmp = FilePath + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Library.Dir);
+                File.WriteAllText(tmp, json);
+                ProfileBackups.BeforeReplace(FilePath);
+                File.Move(tmp, FilePath, true);
+                _written = version;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                try { File.Delete(tmp); } catch (IOException) { }
+                throw;
+            }
+        }
+    }
+
+    static string Serialize() => JsonSerializer.Serialize(_values, new JsonSerializerOptions { WriteIndented = true });
+
     public static void Save()
     {
         SaveTimer.Stop();
         if (StartupOptions.SafeMode) return;
-        // through a temp file: a full disk or a crash mid-write must not leave a cut-off settings.json (that reset everything)
-        var tmp = FilePath + ".tmp";
-        try
+        try { Write(Serialize(), Interlocked.Increment(ref _version)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveTimer.Start(); } // try again shortly (space may have been freed)
+    }
+
+    static void SaveAsync()
+    {
+        SaveTimer.Stop();
+        if (StartupOptions.SafeMode) return;
+        var (json, version) = (Serialize(), Interlocked.Increment(ref _version));
+        Task.Run(() =>
         {
-            Directory.CreateDirectory(Library.Dir);
-            File.WriteAllText(tmp, JsonSerializer.Serialize(_values, new JsonSerializerOptions { WriteIndented = true }));
-            ProfileBackups.BeforeReplace(FilePath);
-            File.Move(tmp, FilePath, true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            try { File.Delete(tmp); } catch (IOException) { }
-            SaveTimer.Start(); // try again shortly (space may have been freed)
-        }
+            try { Write(json, version); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveTimer.Dispatcher.InvokeAsync(() => SaveTimer.Start()); }
+        });
     }
 
     public static string Str(string key) => StartupOptions.Override(key) ?? (_values.TryGetValue(key, out var v) ? v : Find(key)?.Default ?? "");
@@ -440,12 +468,13 @@ public static class Settings
                 Seg("ui.musicbg", "Behind the music", "Blurred cover", "Theme color", "Cover color", "Blurred cover"),
                 T("ui.livebg", "Live background", true, "The blurred picture behind music and video slowly drifts.")),
             Sec("Visualization",
-                C("ui.scene", "Behind the cover", "Off", ["Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon", "Flow", "Liquid", "Rings", "Crown", "Voice", "Orbits"],
+                C("ui.scene", "Behind the cover", "Off", ["Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Aurora", "Horizon", "Liquid", "Rings", "Crown", "Voice", "Orbits", "Silk", "Chrome", "Ether", "Orb", "Haze", "Plasma", "Helix", "Particles", "Beams", "Rays", "Pillar", "Prism", "Strands", "Lines", "Grid", "Shapes", "Veil"],
                     "Animation behind the cover while music plays, in the cover's colors."),
                 C("ui.spectrumstyle", "Under the cover", "Bars", ["Off", "Bars", "Mirror", "Wave", "Pulse"], "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."),
                 S("ui.sceneopacity", "Brightness", 0.75, 0.2, 1, 0.05, ""),
                 S("ui.scenegain", "Sensitivity", 1, 0.5, 2, 0.1, ""),
                 Seg("ui.scenefps", "Frames per second", "60", "30", "60", "120"),
+                Seg("ui.scenequality", "Quality", "Fast", "Fast", "Sharp"),
                 Seg("ui.scenecolors", "Colors", "cover", "cover", "accent"),
                 T("ui.realwave", "Real waveform on the music seek bar", true, "Each track is scanned once in the background; the result is cached.")),
             Sec("When video plays",

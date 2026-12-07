@@ -300,7 +300,8 @@ public sealed class LyricsOnlyWindow : Window
 
     void CancelLyrics() { _lyricsCts?.Cancel(); _lyricsCts?.Dispose(); _lyricsCts = null; }
     object? _shown;
-    bool _own;
+    bool _own, _shownActions;
+    (bool Shuffle, Windows.Media.MediaPlaybackAutoRepeatMode? Repeat, bool CanShuffle, bool CanRepeat) _ctl;
     double _position, _rate = 1;          // seconds at _at
     DateTime _at;
     bool _playing, _busy, _again;
@@ -525,6 +526,7 @@ public sealed class LyricsOnlyWindow : Window
             }
         };
         Settings.Changed += OnSetting;
+        _main.LyricsPane.Shown += OnOwnLyrics;
         _lyrics.Clock = () => _own ? _main.LyricsClock() : Now + Offset;
         PreviewKeyDown += (_, e) =>
         {
@@ -556,6 +558,7 @@ public sealed class LyricsOnlyWindow : Window
         {
             _poll.Stop(); _hover.Stop(); _sample.Stop(); Hook(null); owner.Closed -= close; CancelLyrics();
             Settings.Changed -= OnSetting;
+            _main.LyricsPane.Shown -= OnOwnLyrics;
             _viz.Detach();
             _blobs.Detach();
             if (_tapped) AudioTap.Release(this);
@@ -624,7 +627,7 @@ public sealed class LyricsOnlyWindow : Window
         Motion.Animate(_lyrics, OpacityProperty, 0, Spring.Snappy, done: () =>
         {
             _lyrics.Fg = Ink;
-            _lyrics.Restyle();
+            _lyrics.Recolor();
             Motion.Animate(_lyrics, OpacityProperty, 1, Spring.Smooth);
         });
     }
@@ -731,13 +734,12 @@ public sealed class LyricsOnlyWindow : Window
         _shade.Fill = new LinearGradientBrush(Color.FromArgb(0x78, 0, 0, 0), Color.FromArgb(0xC8, 0, 0, 0), 90);
         _side.Visibility = big ? Visibility.Collapsed : Visibility.Visible;
         _stage.Visibility = big ? Visibility.Visible : Visibility.Collapsed;
-        _lyrics.Center = big;
+        MinHeight = Mini ? 150 : big ? 380 : 300;
     }
 
     void ApplyMini()
     {
         var mini = Mini;
-        MinHeight = mini ? 150 : 300;
         _lyrics.Visibility = mini ? Visibility.Collapsed : Visibility.Visible;
         ApplyLook();
         if (mini == _mini) return;
@@ -817,8 +819,6 @@ public sealed class LyricsOnlyWindow : Window
     void UpdateControls()
     {
         static Visibility V(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-        GlobalSystemMediaTransportControlsSessionPlaybackInfo? info = null;
-        if (!_own) try { info = _session?.GetPlaybackInfo(); } catch (System.Runtime.InteropServices.COMException) { }
         if (_own)
         {
             var repeat = Settings.Str("playback.repeat");
@@ -831,15 +831,15 @@ public sealed class LyricsOnlyWindow : Window
         {
             if (Environment.TickCount64 - _ctlAt > 1500)
             {
-                var mode = info?.AutoRepeatMode;
-                _shuffle.IsChecked = info?.IsShuffleActive == true;
+                var mode = _ctl.Repeat;
+                _shuffle.IsChecked = _ctl.Shuffle;
                 _repeat.IsChecked = mode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
                 _repeat.Tag = mode == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "repeat-once" : "repeat";
             }
             SyncAudio();
         }
-        _shuffle.Visibility = V(!_compact && (_own || info?.Controls.IsShuffleEnabled == true));
-        _repeat.Visibility = V(!_compact && (_own || info?.Controls.IsRepeatEnabled == true));
+        _shuffle.Visibility = V(!_compact && (_own || _session != null && _ctl.CanShuffle));
+        _repeat.Visibility = V(!_compact && (_own || _session != null && _ctl.CanRepeat));
         _volBox.Visibility = V((!_compact || Mini) && (_own || _webVol || _proc != null && OtherAudio.Mixer) && ActualWidth >= (Mini ? 480 : 560));
     }
 
@@ -866,17 +866,11 @@ public sealed class LyricsOnlyWindow : Window
             _elapsed.Text = Short(_main.TimeText.Text);
             _total.Text = Short(_main.DurationText.Text);
         }
-        else
+        else if (_session != null && _dur > 0)
         {
-            try
-            {
-                var t = _session?.GetTimelineProperties();
-                var d = t == null ? 0 : (t.EndTime - t.StartTime).TotalSeconds;
-                _dur = d;
-                if (d > 0) (f, ok) = (Now / d, true);
-                if (ok) (_elapsed.Text, _total.Text) = (Clock(Math.Min(Now, d)), Clock(d));
-            }
-            catch (System.Runtime.InteropServices.COMException) { }
+            var now = Now;
+            (f, ok) = (now / _dur, true);
+            (_elapsed.Text, _total.Text) = (Clock(Math.Min(now, _dur)), Clock(_dur));
         }
         _elapsed.Visibility = _total.Visibility = _prog.Visibility = ok ? Visibility.Visible : Visibility.Hidden;
         if (!_prog.IsMouseCaptured) _progFill.Width = Math.Clamp(double.IsNaN(f) ? 0 : f, 0, 1) * _prog.ActualWidth;
@@ -899,13 +893,14 @@ public sealed class LyricsOnlyWindow : Window
         GetCursorPos(out var cur);
         var p = PointFromScreen(new Point(cur.X, cur.Y));
         var over = p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y < ActualHeight;
-        var near = Mini || over && (p.Y > ActualHeight * 0.7 || _strip.IsMouseOver);
+        var zone = _strip.IsHitTestVisible ? _strip.Height : _strip.Height / 2;
+        var near = Mini || over && p.Y > ActualHeight - zone;
         var few = Settings.Bool("lyricswin.fewer") && !Mini && !over && (_own ? _main.PlaysNow : _playing);
-        if (few != _fewer)
+        var gap = few ? Math.Clamp(_lyrics.ActualHeight - 2 * _lyrics.LineHeight, 0, _lyrics.LineHeight) : 0;
+        if (few != _fewer || Math.Abs(gap - _lyrics.Bottom) > 1)
         {
             _fewer = few;
-            var gap = few ? _lyrics.LineHeight : 0;
-            _lyrics.BeginAnimation(MarginProperty, new System.Windows.Media.Animation.ThicknessAnimation(new Thickness(0, 0, 0, gap), TimeSpan.FromMilliseconds(300)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+            _lyrics.Bottom = gap;
         }
         Fade(_strip, near);
         Fade(_winBtns, over);
@@ -941,7 +936,8 @@ public sealed class LyricsOnlyWindow : Window
     async Task ShowMenu(bool toSource = false, UIElement? at = null)
     {
         if (_menu is { IsOpen: true }) _menu.IsOpen = false;
-        var sources = new List<(string Name, string Value)> { (L.T("Auto"), "auto"), ("Pylon", "pylon") };
+        var line = at == null ? _lyrics.LineAtMouse : null;
+        var sources =new List<(string Name, string Value)> { (L.T("Auto"), "auto"), ("Pylon", "pylon") };
         try
         {
             _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
@@ -989,6 +985,23 @@ public sealed class LyricsOnlyWindow : Window
             row.Children.Add(control);
             row.Children.Add(new TextBlock { Text = L.T(text), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
             panel.Children.Add(row);
+        }
+        Button Flat(string text, Action click)
+        {
+            var b = new Button { Style = St("FlatButton"), Content = text, Padding = new Thickness(8, 8, 8, 8), HorizontalContentAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+            b.Click += (_, _) => click();
+            panel.Children.Add(b);
+            return b;
+        }
+
+        if (line != null)
+        {
+            Flat(L.T("Copy line"), () =>
+            {
+                popup.IsOpen = false;
+                try { Clipboard.SetText(line); }
+                catch (System.Runtime.InteropServices.ExternalException) { }
+            });
         }
 
         Head("Background");
@@ -1056,6 +1069,25 @@ public sealed class LyricsOnlyWindow : Window
         Head("Lyrics text");
         LyricsTools.AddRows(panel);
 
+        if (_key is { } nudgeKey)
+        {
+            Head("Timing");
+            Button? reset = null;
+            void ShowOffset()
+            {
+                var v = Library.Data.LyricOffsets.GetValueOrDefault(nudgeKey);
+                reset!.Content = L.F("Reset timing ({0} s)", v.ToString("+0.00;-0.00;0"));
+                reset.IsEnabled = v != 0;
+            }
+            void Nudge(double by) { _main.NudgeLyrics(by, nudgeKey); ShowOffset(); }
+            Flat(L.T("Show lyrics sooner"), () => Nudge(+0.25));
+            Flat(L.T("Show lyrics later"), () => Nudge(-0.25));
+            reset = Flat("", () => Nudge(0));
+            ShowOffset();
+            if (_own && nudgeKey == _main.CurrentPath && _main.IntroGap is var gap and > 0)
+                Flat(L.F("Lyrics Later by {0} s (the recording's intro)", gap.ToString("0.0")), () => { var by = -gap - Library.Data.LyricOffsets.GetValueOrDefault(nudgeKey); if (by != 0) Nudge(by); });
+        }
+
         Head("Lyrics source");
         var src = new ComboBox { Style = St("Dropdown") };
         foreach (var (name, value) in sources) src.Items.Add(new ComboBoxItem { Content = name, Tag = value });
@@ -1091,12 +1123,79 @@ public sealed class LyricsOnlyWindow : Window
         popup.IsOpen = true;
     }
 
-    void ShowLyrics(object state)
+    void ShowLyrics(object state, Action? retry = null, Action? search = null)
     {
-        if (Equals(state, _shown)) return;
-        _shown = state;
+        if (Equals(state, _shown) && (retry != null) == _shownActions) return;
+        (_shown, _shownActions) = (state, retry != null);
         if (state is LyricsDoc doc) _lyrics.Show(doc);
-        else _lyrics.ShowMessage((string)state);
+        else
+        {
+            _lyrics.ShowMessage((string)state);
+            if (retry != null) _lyrics.MessageActions(retry, search ?? retry);
+        }
+    }
+
+    void OnOwnLyrics()
+    {
+        if (!_own) return;
+        if (_key != null && _key == _main.CurrentPath) ShowOwn();
+        else _ = Refresh();
+    }
+
+    /// <summary>Pylon's own track: exactly what the player's lyrics pane shows, with its Retry / Find lyrics.</summary>
+    void ShowOwn()
+    {
+        var state = _main.LyricsStateNow;
+        var retry = state is string m && m == _main.LyricsPane.Message ? _main.LyricsPane.RetryAction : null;
+        ShowLyrics(state, retry, () => _main.FindLyricsIn(this));
+    }
+
+    async void RetryRemote()
+    {
+        if (_session is not { } session || _for is not { } key || _own) return;
+        try { await FindRemote(session, await session.TryGetMediaPropertiesAsync(), key, true); }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
+    }
+
+    async void FindRemoteLyrics()
+    {
+        if (_own || _for is not { } key) return;
+        var (title, artist) = (_title.Text, _artist.Text);
+        var guess = string.IsNullOrWhiteSpace(artist) ? title : $"{artist} - {title}";
+        if (DialogWindow.AskName(this, "Find Lyrics", "Artist - Title", "Search Spicy Lyrics and LRCLIB under another name.", "e.g., Daft Punk - Get Lucky", guess) is not { } q || _for != key) return;
+        var dash = q.IndexOf(" - ", StringComparison.Ordinal);
+        var (qa, qt) = dash > 0 ? (q[..dash].Trim(), q[(dash + 3)..].Trim()) : ("", q.Trim());
+        CancelLyrics();
+        var cts = _lyricsCts = new CancellationTokenSource();
+        ShowLyrics(L.T("Looking for lyrics…"));
+        try
+        {
+            var result = await Lyrics.SearchDetailedAsync(title, artist, null, _dur, qa, qt, cts.Token);
+            if (_for != key || _lyricsCts != cts) return;
+            if (result.Document is { } doc) ShowLyrics(doc);
+            else ShowLyrics(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q), FindRemoteLyrics, FindRemoteLyrics);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    async Task FindRemote(GlobalSystemMediaTransportControlsSession session, GlobalSystemMediaTransportControlsSessionMediaProperties props, string key, bool fresh)
+    {
+        CancelLyrics();
+        var cts = _lyricsCts = new CancellationTokenSource();
+        try
+        {
+            ShowLyrics(L.T("Looking for lyrics…"));
+            var length = await Duration(session, () => _for != key);
+            if (_for != key || _lyricsCts != cts) return;
+            var tags = _main.RemotePane is { SpotifyId: { } id } r && r.LyricsKey == _key ? "spotify:track:" + id : await RemoteView.SpotifyTags(session, props.Title);
+            if (_for != key || _lyricsCts != cts) return;
+            var result = await Lyrics.FindDetailedAsync(_key!, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
+                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) ShowLyrics(early); }), fresh);
+            if (_for != key || _lyricsCts != cts) return;
+            if (result.Document is { } doc) { if (!ReferenceEquals(_shown, doc)) ShowLyrics(doc); }
+            else ShowLyrics(Lyrics.Missing(result.ServiceFailed, false), RetryRemote, FindRemoteLyrics);
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }
     }
 
     void ShowTrack(string title, string? artist, ImageSource? cover)
@@ -1129,7 +1228,7 @@ public sealed class LyricsOnlyWindow : Window
         try
         {
             var src = Source;
-            var own = src == "pylon" || src == "auto" && _main.PlaysNow;
+            var own = src == "pylon" || src == "auto" && _main.LyricsOwn;
             GlobalSystemMediaTransportControlsSession? session = null;
             if (!own)
             {
@@ -1150,37 +1249,33 @@ public sealed class LyricsOnlyWindow : Window
                 if (_key == null) { ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
                 var (title, artist) = _main.LyricsTrack;
                 ShowTrack(title, artist, _main.ArtImage.Source);
-                ShowLyrics((object?)_main.LyricsDocNow ?? L.T(_main.LyricsPane.Message == L.T("Looking for lyrics…") ? "Looking for lyrics…" : "No lyrics for this track."));
+                ShowOwn();
                 return;
             }
-            if (session == null) { CancelLyrics(); _for = _key = null; ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
+            if (session == null) { CancelLyrics(); _for = _key = null; _dur = 0; ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
             var est = Now;
             var wasPlaying = _playing;
             var (p, nowPlaying, rate) = RemoteView.Position(session, est, ref _updated);
             var err = p - est;
             (_position, _playing, _rate) = wasPlaying && nowPlaying && Math.Abs(err) < 1 ? (est + err * 0.2, true, rate) : (p, nowPlaying, rate);
             _at = DateTime.UtcNow;
+            var timeline = session.GetTimelineProperties();
+            _dur = (timeline.EndTime - timeline.StartTime).TotalSeconds;
+            var info = session.GetPlaybackInfo();
+            _ctl = (info.IsShuffleActive == true, info.AutoRepeatMode, info.Controls.IsShuffleEnabled, info.Controls.IsRepeatEnabled);
             var props = await session.TryGetMediaPropertiesAsync();
             if (string.IsNullOrWhiteSpace(props.Title)) { _for = _key = null; ShowTrack("", null, null); ShowLyrics(L.T("Nothing is playing. Start a song in Pylon or another app.")); return; }
             var key = $"{props.Artist}|{props.Title}";
             if (key == _for) return;
             (_for, _key) = (key, "remote://" + key);
             CancelLyrics();
-            var cts = _lyricsCts = new CancellationTokenSource();
             _updated = default;
-            if (!_playing) _position = session.GetTimelineProperties().Position.TotalSeconds;
+            if (!_playing) _position = timeline.Position.TotalSeconds;
             var thumb = await Thumbnail(props);
             if (_for != key) return;
             ShowTrack(props.Title, props.Artist, thumb);
             _ = LateCover(session, key, props.Title, props.Artist, thumb);
-            ShowLyrics(L.T("Looking for lyrics…"));
-            var length = await Duration(session, () => _for != key);
-            if (_for != key) return;
-            var doc = (await Lyrics.FindDetailedAsync(_key, props.Title, props.Artist, props.AlbumTitle, length, cancel: cts.Token,
-                interim: early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) ShowLyrics(early); }))).Document;
-            if (_for != key || _lyricsCts != cts) return;
-            if (doc != null) { if (!ReferenceEquals(_shown, doc)) ShowLyrics(doc); }
-            else ShowLyrics(L.T("No lyrics for this track."));
+            _ = FindRemote(session, props, key, false);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }
     }

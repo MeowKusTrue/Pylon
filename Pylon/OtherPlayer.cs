@@ -255,10 +255,12 @@ public static class SpotifyApi
 /// <summary>The two small buttons beside every lyrics view: the style popup (settings changed on the spot) and "Lyrics only".</summary>
 public static class LyricsTools
 {
-    static readonly string[] Keys = ["lyrics.style", "lyrics.font", "lyrics.color", "lyrics.translation"];
+    static readonly string[] Keys = ["lyrics.style", "lyrics.font", "lyrics.color", "lyrics.align", "lyrics.translation"];
 
     static Button Btn(string glyph, string tip) =>
         new() { Style = (Style)Application.Current.FindResource("IconButton"), Tag = glyph, Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T(tip), VerticalAlignment = VerticalAlignment.Center };
+
+    static LyricsTools() => Settings.Register(new Opt { Kind = OptKind.Segmented, Key = "lyrics.align", Label = "Alignment", Default = "Left", Options = ["Left", "Center", "Right"] });
 
     public static void AddRows(Panel host)
     {
@@ -383,6 +385,7 @@ public sealed class RemoteView : Grid
     internal ImageSource? CoverImage => _cover.Source;
     internal string? SpotifyId => _spotifyId;
     internal string? Proc => _proc;
+    internal string? LineAtMouse => _lyrics.LineAtMouse;
     internal int? VolumePercent => _proc != null ? (int)Math.Round(_vol.Value * 100) : null;
 
     internal void RefreshAudio()
@@ -415,9 +418,19 @@ public sealed class RemoteView : Grid
     internal async void ReloadLyrics()
     {
         if (_session is not { } session || _for is not { } key) return;
-        try { await LoadTrack(session, await session.TryGetMediaPropertiesAsync(), key); }
+        try { await LoadTrack(session, await session.TryGetMediaPropertiesAsync(), key, fresh: true); }
         catch (System.Runtime.InteropServices.COMException) { }
     }
+
+    /// <summary>The Spotify id of what Spotify plays (signed in), as the tag the lyrics lookup takes; "" otherwise.</summary>
+    internal static async Task<string> SpotifyTags(GlobalSystemMediaTransportControlsSession session, string title)
+    {
+        if (!SpotifyApi.SignedIn || !session.SourceAppUserModelId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) return "";
+        var q = await SpotifyApi.QueueAsync();
+        return q?.Now is { } now && Norm(now.Title) == Norm(title) ? "spotify:track:" + now.Id : "";
+    }
+
+    static string Norm(string t) => new([.. t.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
 
     internal async void FindOtherLyrics()
     {
@@ -430,7 +443,11 @@ public sealed class RemoteView : Grid
         var result = await Lyrics.SearchDetailedAsync(_title.Text, _artist.Text, null, _length0, artist, title);
         if (_for != key) return;
         if (result.Document is { } doc) _lyrics.Show(doc);
-        else _lyrics.ShowMessage(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q));
+        else
+        {
+            _lyrics.ShowMessage(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q));
+            _lyrics.MessageActions(FindOtherLyrics, FindOtherLyrics);
+        }
     }
 
     public RemoteView()
@@ -1038,7 +1055,7 @@ public sealed class RemoteView : Grid
         if (await LyricsOnlyWindow.FreshThumbnail(session, () => _for != key, _cover.Source) is { } art && _for == key) SetArt(art);
     }
 
-    async Task LoadTrack(GlobalSystemMediaTransportControlsSession session, GlobalSystemMediaTransportControlsSessionMediaProperties props, string key)
+    async Task LoadTrack(GlobalSystemMediaTransportControlsSession session, GlobalSystemMediaTransportControlsSessionMediaProperties props, string key, bool fresh = false)
     {
         CancelLyrics();
         var cts = _lyricsCts = new CancellationTokenSource();
@@ -1058,11 +1075,15 @@ public sealed class RemoteView : Grid
             var length = await LyricsOnlyWindow.Duration(session, () => _for != key);
             if (_for != key) return;
             if (_length0 <= 0) _length0 = length;
-            var doc = (await Lyrics.FindDetailedAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
-                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }))).Document;
+            var result = await Lyrics.FindDetailedAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
+                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }), fresh);
             if (_for != key || _lyricsCts != cts) return;
-            if (doc != null) { if (!ReferenceEquals(_lyrics.Doc, doc)) _lyrics.Show(doc); }
-            else _lyrics.ShowMessage(L.T("No lyrics for this track."));
+            if (result.Document is { } doc) { if (!ReferenceEquals(_lyrics.Doc, doc)) _lyrics.Show(doc); }
+            else
+            {
+                _lyrics.ShowMessage(Lyrics.Missing(result.ServiceFailed, false));
+                _lyrics.MessageActions(ReloadLyrics, FindOtherLyrics);
+            }
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }
     }
@@ -1079,7 +1100,6 @@ public sealed class RemoteView : Grid
         }
         var q = await SpotifyApi.QueueAsync();
         if (q is not { } got) { QueueNote(L.T("Spotify didn't send the queue. It shows when something plays.")); return; }
-        static string Norm(string t) => new([.. t.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
         _spotifyId = got.Now is { } now && Norm(now.Title) == Norm(_title.Text) ? now.Id : null;
         _next = got.Next;
         _queue.Children.Clear();

@@ -60,12 +60,14 @@ public class Spectrum : FrameworkElement
     }
 
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-    double _phase, _last;
+    double _phase, _last, _next;
 
     void Tick(object? sender, EventArgs e)
     {
         var now = _clock.Elapsed.TotalSeconds;
-        if (now - _last < (_active ? 1 / 31.0 : 1 / 21.0)) return; // 30 updates a second (20 idle), whatever the monitor's rate
+        if (now < _next - 0.001) return; // 30 updates a second (20 idle), whatever the monitor's rate
+        var step = _active ? 1 / 30.0 : 1 / 20.0;
+        _next = now - _next > step ? now + step : _next + step;
         var fall = 0.025 * Math.Min(8, (now - _last) * 60);
         if (!_active)
         {

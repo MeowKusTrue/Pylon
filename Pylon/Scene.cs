@@ -18,9 +18,9 @@ public class SceneView : FrameworkElement
     readonly double[] _levels = new double[Bands], _smooth = new double[Bands];
     readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     bool _active, _idle, _hooked, _tapped;
-    double _last, _phase, _bass, _mid, _high, _fps = 60;
+    double _last, _next, _phase, _bass, _mid, _high, _fps = 60;
     Color _a = Colors.Orange, _b = Colors.DeepPink;
-    Brush? _fillA, _fillB, _glow, _ribbon0, _ribbon1, _ribbon2, _bar, _reflection, _dot;
+    Brush? _fillA, _fillB, _glow, _bar, _reflection, _dot;
     Brush[] _bio = [];
     Pen? _line0, _line1;
 
@@ -36,11 +36,19 @@ public class SceneView : FrameworkElement
     BitmapSource? _src;
     string _colors = "";
     double _gain = 1;
-    string StyleNow => ForceStyle ?? Style;
+    string StyleNow
+    {
+        get
+        {
+            var s = ForceStyle ?? Style;
+            return ShaderStyles.Contains(s) && !SceneEffect.Supported ? "Bio" : s;
+        }
+    }
     bool Shown => ForceStyle != null ? !PowerPolicy.Economy : On;
     public static double Brightness => Math.Clamp(Settings.Num("ui.sceneopacity"), 0.2, 1);
     static double[] _shared = [];
     static long _sharedAt;
+    public static long Frames;
 
     double[] Read()
     {
@@ -55,8 +63,96 @@ public class SceneView : FrameworkElement
         _gain = Math.Clamp(Settings.Num("ui.scenegain"), 0.5, 2);
     }
 
-    public static string Style => Settings.Str("ui.scene");
-    public static bool On => !PowerPolicy.Economy && Style is "Bio" or "Wave" or "Bloom" or "Ripple" or "Radial" or "Aurora" or "Horizon" or "Flow" or "Liquid" or "Rings" or "Crown" or "Voice" or "Orbits";
+    public static string Style => Settings.Str("ui.scene") is "Flow" ? "Ether" : Settings.Str("ui.scene");
+    public static bool On => !PowerPolicy.Economy && Style != "Off" && Settings.Find("ui.scene")!.Options.Contains(Style);
+
+    static readonly HashSet<string> ShaderStyles = ["Silk", "Aurora", "Rings", "Chrome", "Ether", "Orb", "Haze", "Plasma", "Helix", "Particles", "Beams", "Rays", "Pillar", "Prism", "Strands", "Lines", "Grid", "Shapes", "Veil"];
+    static readonly BitmapCache Half = new(0.5);
+    System.Windows.Shapes.Rectangle? _quad;
+    SceneEffect? _fx;
+    Brush? _quadFill;
+    string? _built;
+    string _quality = "";
+    bool _shader;
+    double _kickAvg, _kickAt, _kickEnv;
+    readonly double[] _age = new double[4], _str = new double[4];
+    int _kickN;
+
+    static SceneView() => Half.Freeze();
+
+    protected override int VisualChildrenCount => _quad == null ? 0 : 1;
+    protected override Visual GetVisualChild(int index) => _quad ?? throw new ArgumentOutOfRangeException(nameof(index));
+    protected override Size MeasureOverride(Size available) { _quad?.Measure(available); return default; }
+    protected override Size ArrangeOverride(Size final) { _quad?.Arrange(new Rect(final)); return final; }
+
+    public string DebugState() => $"style={StyleNow} built={_built} shader={_shader} hooked={_hooked} active={_active} vis={IsVisible} size={ActualWidth:0}x{ActualHeight:0} op={Opacity} cache={CacheMode != null} " +
+        $"supported={SceneEffect.Supported} refused={SceneEffect.Refused} ps3={RenderCapability.IsPixelShaderVersionSupported(3, 0)} slots={RenderCapability.MaxPixelShaderInstructionSlots(3, 0)} tier={RenderCapability.Tier >> 16} quad={(_quad == null ? "null" : $"{_quad.RenderSize} vis={_quad.IsVisible} parent={VisualTreeHelper.GetParent(_quad) == this} fx={_quad.Effect != null} ps={SceneEffect.Has(_built ?? "")} fill={_quad.Fill}")}";
+
+    void Rebuild(string style)
+    {
+        _built = style;
+        _shader = ShaderStyles.Contains(style);
+        if (!_shader) { Release(); _built = style; InvalidateVisual(); return; }
+        if (_fillA == null) SetCover(null);
+        if (_quad == null)
+        {
+            _quad = new System.Windows.Shapes.Rectangle { IsHitTestVisible = false, Fill = _quadFill };
+            AddVisualChild(_quad);
+            InvalidateMeasure();
+        }
+        _quad.Visibility = Visibility.Visible;
+        _fx = SceneEffect.Has(style) ? new SceneEffect(style) : null;
+        _quad.Effect = _fx;
+        _quality = Settings.Str("ui.scenequality");
+        CacheMode = _fx != null && ForceStyle == null && _quality != "Sharp" ? Half : null;
+        Array.Clear(_age);
+        Array.Clear(_str);
+        PushColors();
+        InvalidateVisual();
+    }
+
+    void Release()
+    {
+        _built = null;
+        _shader = false;
+        _fx = null;
+        CacheMode = null;
+        if (_quad == null) return;
+        _quad.Effect = null;
+        _quad.Visibility = Visibility.Collapsed;
+    }
+
+    void Push(double now, double dt, double bass)
+    {
+        if (_fx == null) return;
+        var kick = bass - _kickAvg;
+        _kickAvg += (bass - _kickAvg) * Math.Min(1, dt * 3);
+        for (var i = 0; i < 4; i++) _age[i] = Math.Min(10, _age[i] + dt);
+        _kickEnv = Math.Max(0, _kickEnv - dt * 4);
+        if (_active && kick > 0.1 && now - _kickAt > 0.16)
+        {
+            _kickAt = now;
+            _kickN = (_kickN + 1) & 3;
+            _age[_kickN] = 0;
+            _kickEnv = _str[_kickN] = Math.Min(1, kick * 3);
+        }
+        double w = Math.Max(1, ActualWidth), h = Math.Max(1, ActualHeight);
+        var (cx, cy, cr) = Cover?.Invoke() is { } r ? ((r.X + r.Width / 2) / w, (r.Y + r.Height / 2) / h, Math.Max(r.Width, r.Height) / 2 / h) : (0.5, 0.5, 0.12);
+        _fx.SetBands(_smooth);
+        _fx.Set(0, now % 3600, _phase % 3600, w, h);
+        _fx.Set(1, _bass, _mid, _high, _kickEnv);
+        _fx.Set(5, cx, cy, cr, _active ? 0 : 1);
+        _fx.Set(6, _age[0], _age[1], _age[2], _age[3]);
+        _fx.Set(7, _str[0], _str[1], _str[2], _str[3]);
+    }
+
+    void PushColors()
+    {
+        if (_fx == null) return;
+        _fx.Set(2, _a.ScR, _a.ScG, _a.ScB, 1);
+        _fx.Set(3, _b.ScR, _b.ScG, _b.ScB, 1);
+        _fx.Set(4, (_a.ScR + _b.ScR) * 0.06, (_a.ScG + _b.ScG) * 0.06, (_a.ScB + _b.ScB) * 0.06, 1);
+    }
 
     public SceneView()
     {
@@ -91,6 +187,7 @@ public class SceneView : FrameworkElement
             CompositionTarget.Rendering -= Tick;
             Array.Clear(_levels);
             _bass = 0;
+            Release();
             InvalidateVisual();
         }
     }
@@ -115,9 +212,6 @@ public class SceneView : FrameworkElement
         _fillA = Frozen(new SolidColorBrush(_a));
         _fillB = Frozen(new SolidColorBrush(_b));
         _glow = Frozen(new RadialGradientBrush(Color.FromArgb(140, _a.R, _a.G, _a.B), clear));
-        _ribbon0 = Frozen(Ribbon(_a, 120));
-        _ribbon1 = Frozen(Ribbon(_b, 90));
-        _ribbon2 = Frozen(Ribbon(Mix(_a, _b), 70));
         _bar = Frozen(new LinearGradientBrush(_a, _b, 90));
         _reflection = Frozen(new LinearGradientBrush(Color.FromArgb(70, _b.R, _b.G, _b.B), Color.FromArgb(0, _b.R, _b.G, _b.B), 90));
         // Bio: outer layers fainter; each fades toward its rim, so the overlaps glow and the edges stay soft without blur
@@ -151,24 +245,16 @@ public class SceneView : FrameworkElement
         }));
         Color[] drift = [_a, _b, Mix(_a, _b), Lerp(_a, _b, 0.3), Lerp(_b, _a, 0.3)];
         _liquid = [.. drift.Select(c => Frozen(new RadialGradientBrush(WithAlpha(c, 0.55), WithAlpha(c, 0))))];
-        _ringPens = [.. Enumerable.Range(0, 5).Select(k =>
-        {
-            var p = new Pen(Frozen(new SolidColorBrush(WithAlpha(Lerp(_a, _b, k / 4.0), 0.85 - 0.14 * k))), 2);
-            p.Freeze();
-            return p;
-        })];
         Color[] voice = [Lerp(_a, Colors.White, 0.3), _a, Mix(_a, _b), _b];
         double[] voiceAlpha = [0.95, 0.75, 0.6, 0.5], voiceWidth = [3, 2.5, 2, 1.5];
         _voicePens = [.. voice.Select((c, k) => { var p = new Pen(Frozen(new SolidColorBrush(WithAlpha(c, voiceAlpha[k]))), voiceWidth[k]); p.Freeze(); return p; })];
-        SetFlowColors();
+        _quadFill = Frozen(new RadialGradientBrush(new GradientStopCollection { new(WithAlpha(_a, 0.5), 0), new(WithAlpha(_b, 0.3), 0.6), new(WithAlpha(_b, 0), 1) }));
+        if (_quad != null) _quad.Fill = _quadFill;
+        PushColors();
         InvalidateVisual();
     }
 
     static Brush Frozen(Brush b) { b.Freeze(); return b; }
-    static Brush Ribbon(Color c, byte alpha) => new LinearGradientBrush(new GradientStopCollection
-    {
-        new(Color.FromArgb(0, c.R, c.G, c.B), 0), new(Color.FromArgb(alpha, c.R, c.G, c.B), 0.5), new(Color.FromArgb(0, c.R, c.G, c.B), 1),
-    }, 90);
     static Color Lerp(Color a, Color b, double t) => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     static Color Mix(Color a, Color b) => Color.FromRgb((byte)((a.R + b.R) / 2), (byte)((a.G + b.G) / 2), (byte)((a.B + b.B) / 2));
     /// <summary>A neighbouring hue (40° on), when the cover has only one color.</summary>
@@ -220,11 +306,16 @@ public class SceneView : FrameworkElement
     {
         var now = _clock.Elapsed.TotalSeconds;
         var dt = now - _last;
-        // Rendering fires at the monitor's rate (180 Hz here): only every frame-rate step does the work
-        var fps = Math.Min(MaxFps, Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, 30));
-        if (dt < 1 / (fps + 1)) return;
+        var fps = Math.Min(MaxFps, Motion.Lite ? 30 : _active ? _fps : Math.Min(_fps, _shader ? 15 : 30));
+        var step = 1 / fps;
+        if (now < _next - 0.001) return;
+        _next = now - _next > step ? now + step : _next + step;
         _last = now;
+        Frames++;
         dt = Math.Min(dt, 0.25);
+        var style = StyleNow;
+        if (style != _built) Rebuild(style);
+        else if (_shader && Settings.Str("ui.scenequality") != _quality) Rebuild(style);
         if (_active)
         {
             var bands = Read();
@@ -257,15 +348,16 @@ public class SceneView : FrameworkElement
             case "Bio": MoveMotes(dt); break;
             case "Ripple": MoveRings(dt, now); break;
             case "Orbits": MoveOrbits(dt); break;
-            case "Flow": MoveFlow(dt); break;
         }
-        InvalidateVisual();
+        if (_shader) Push(now, dt, bass);
+        else InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         if (!_hooked || ActualWidth <= 0 || !Shown) return;
         if (_fillA == null) SetCover(null);
+        if (_shader) return;
         double w = ActualWidth, h = ActualHeight;
         switch (StyleNow)
         {
@@ -274,11 +366,8 @@ public class SceneView : FrameworkElement
             case "Bloom": Bloom(dc, w, h); break;
             case "Ripple": Ripple(dc, w, h); break;
             case "Radial": Radial(dc, w, h); break;
-            case "Aurora": Aurora(dc, w, h); break;
             case "Horizon": Horizon(dc, w, h); break;
-            case "Flow": Flow(dc, w, h); break;
             case "Liquid": Liquid(dc, w, h); break;
-            case "Rings": RingsStyle(dc, w, h); break;
             case "Crown": Crown(dc, w, h); break;
             case "Voice": Voice(dc, w, h); break;
             case "Orbits": Orbits(dc, w, h); break;
@@ -476,34 +565,6 @@ public class SceneView : FrameworkElement
         dc.DrawGeometry(null, new Pen(_bar, Math.Max(2, r0 * 2 * Math.PI / (Bands * 2) * 0.45)) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, geo);
     }
 
-    /// <summary>Three soft ribbons drifting across the stage; their swell follows the music across the spectrum.</summary>
-    void Aurora(DrawingContext dc, double w, double h)
-    {
-        Brush?[] fills = [_ribbon0, _ribbon1, _ribbon2];
-        for (var r = 0; r < 3; r++)
-        {
-            var mid = h * (0.38 + 0.14 * r);
-            var thick = h * (0.16 + 0.05 * r) * (1 + 0.6 * _bass);
-            var geo = new StreamGeometry();
-            using (var g = geo.Open())
-            {
-                const int steps = 64;
-                Point P(int i, double side)
-                {
-                    var x = w * i / steps;
-                    var band = _levels[Math.Min(Bands - 1, i * Bands / (steps + 1))];
-                    var y = mid + Math.Sin(i * 0.11 + _phase * (1 + r * 0.4) + r * 2) * h * 0.06 + Math.Sin(i * 0.05 - _phase * 0.7) * h * 0.04;
-                    return new Point(x, y + side * thick * (0.35 + band));
-                }
-                g.BeginFigure(P(0, -1), true, true);
-                for (var i = 1; i <= steps; i++) g.LineTo(P(i, -1), false, false);
-                for (var i = steps; i >= 0; i--) g.LineTo(P(i, 1), false, false);
-            }
-            geo.Freeze();
-            dc.DrawGeometry(fills[r], null, geo);
-        }
-    }
-
     /// <summary>Wide rounded bars along the bottom of the stage, with a faint reflection under the line.</summary>
     void Horizon(DrawingContext dc, double w, double h)
     {
@@ -527,151 +588,11 @@ public class SceneView : FrameworkElement
         dc.DrawGeometry(_reflection, null, mirror);
     }
 
-    // ───────── Flow, Liquid, Rings, Crown, Voice, Orbits ─────────
+    // ───────── Liquid, Crown, Voice, Orbits ─────────
 
     Brush[] _liquid = [];
-    Pen[] _ringPens = [], _voicePens = [];
+    Pen[] _voicePens = [];
     readonly double[] _orbit = new double[6];
-
-    static double Noise(double x, double y, double t) => Math.Sin(1.7 * x + t) * 0.5 + Math.Sin(2.3 * y - 1.3 * t) * 0.3 + Math.Sin(3.1 * (x + y) + 0.7 * t) * 0.2;
-
-    const int FlowN = 96;
-    readonly Color[] _flowFrom = new Color[6], _flowTo = new Color[6], _flowCur = new Color[6];
-    readonly double[] _fa = new double[3], _fr = new double[FlowN];
-    readonly Point[] _fp = new Point[FlowN];
-    Brush[] _flowFill = [];
-    static readonly Brush FlowRim = Frozen(new RadialGradientBrush(new GradientStopCollection
-    {
-        new(Color.FromArgb(0, 255, 255, 255), 0), new(Color.FromArgb(0, 255, 255, 255), 0.7), new(Colors.White, 0.9), new(Color.FromArgb(0, 255, 255, 255), 1),
-    }));
-    double _flowT, _flowMix = 1;
-    bool _flowInit;
-
-    static double Hue(Color c)
-    {
-        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0, max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
-        var h = d == 0 ? 0 : max == r ? (g - b) / d % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
-        return (h * 60 + 360) % 360;
-    }
-
-    static Color Hsl(double h)
-    {
-        h = (h % 360 + 360) % 360 / 60;
-        var x = 1 - Math.Abs(h % 2 - 1);
-        var (r, g, b) = (int)h switch { 0 => (1.0, x, 0.0), 1 => (x, 1.0, 0.0), 2 => (0.0, 1.0, x), 3 => (0.0, x, 1.0), 4 => (x, 0.0, 1.0), _ => (1.0, 0.0, x) };
-        return Color.FromRgb((byte)(r * 255), (byte)(g * 255), (byte)(b * 255));
-    }
-
-    /// <summary>Flow colors from the cover's hue: outer blob at hue+280°, middle 60° on, inner a warm accent; each half-blended with the cover's tones.</summary>
-    void SetFlowColors()
-    {
-        var s0 = Hue(_a) + 280;
-        Color[] to = [Lerp(Hsl(s0), _a, 0.5), Lerp(Hsl(s0 + 35), _b, 0.5), Lerp(Hsl(s0 + 60), _b, 0.5), Lerp(Hsl(s0 + 95), _a, 0.5), Lerp(Hsl(25), Mix(_a, _b), 0.5), Lerp(Hsl(350), _a, 0.5)];
-        to.CopyTo(_flowTo, 0);
-        if (!_flowInit) { _flowInit = true; to.CopyTo(_flowCur, 0); _flowMix = 1; }
-        else { _flowCur.CopyTo(_flowFrom, 0); _flowMix = 0; }
-        RebuildFlow();
-    }
-
-    void RebuildFlow()
-    {
-        if (_flowMix < 1) for (var k = 0; k < 6; k++) _flowCur[k] = Lerp(_flowFrom[k], _flowTo[k], _flowMix);
-        _flowFill = [.. Enumerable.Range(0, 3).Select(i => Frozen(new LinearGradientBrush(_flowCur[2 * i], _flowCur[2 * i + 1], 90)))];
-    }
-
-    /// <summary>Envelopes (instant attack, slow release), the clock (calm when quiet or paused) and the 3 s color fade.</summary>
-    void MoveFlow(double dt)
-    {
-        for (var i = 0; i < 3; i++)
-            _fa[i] = Math.Max(_active ? i == 0 ? _bass : i == 1 ? _mid : _high : 0, _fa[i] - 0.02 * dt * 60);
-        _flowT += dt * (_active ? 0.2 + 0.6 * Math.Min(1, (_bass + _mid + _high) / 3) : 0.2);
-        if (_flowMix < 1)
-        {
-            _flowMix = Math.Min(1, _flowMix + dt / 3);
-            RebuildFlow();
-        }
-    }
-
-    static double Fade(double t) => t * t * (3 - 2 * t);
-
-    static double Hash(int x, int y, int z)
-    {
-        unchecked
-        {
-            var n = x * 374761393 + y * 668265263 + z * 1274126177;
-            n = (n ^ (n >> 13)) * 1274126177;
-            n ^= n >> 16;
-            return (n & 0xFFFFFF) / (double)0xFFFFFF;
-        }
-    }
-
-    /// <summary>Smooth 3D value noise in 0..1.</summary>
-    static double Noise3(double x, double y, double z)
-    {
-        int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y), zi = (int)Math.Floor(z);
-        double fx = Fade(x - xi), fy = Fade(y - yi), fz = Fade(z - zi);
-        static double L(double a, double b, double t) => a + (b - a) * t;
-        return L(L(L(Hash(xi, yi, zi), Hash(xi + 1, yi, zi), fx), L(Hash(xi, yi + 1, zi), Hash(xi + 1, yi + 1, zi), fx), fy),
-                 L(L(Hash(xi, yi, zi + 1), Hash(xi + 1, yi, zi + 1), fx), L(Hash(xi, yi + 1, zi + 1), Hash(xi + 1, yi + 1, zi + 1), fx), fy), fz);
-    }
-
-    /// <summary>Three turning blobs round the cover, like Yandex "My Wave": slow noise on the rim, sparks and a lit edge from bass / mids / highs.</summary>
-    void Flow(DrawingContext dc, double w, double h)
-    {
-        var (c, r0) = Center(w, h);
-        var u = r0 * 1.3;
-        var t = _flowT;
-        var n0 = Noise3(0, 0, t * 0.5);
-        double[] blobAlpha = [0.8, 0.85, 0.9];
-        for (var i = 0; i < 3; i++)
-        {
-            double ri = 0.95 - 0.15 * i, wi = 0.8 - 0.2 * i, o = 1.57 * i, rot = t * (i == 1 ? -0.2 : 0.2);
-            double ox = Math.Cos(rot) * 0.42 + o, oy = Math.Sin(rot) * 0.42 + o, react = (1 - 0.3 * i) * 0.13 * (1 + _fa[i] * 1.2);
-            double p1 = t * 0.1 + o, p2 = t * 0.13 + o * 2, p3 = t * 0.17 + o * 3, breath = Math.Sin(t + o) * 0.08;
-            for (var j = 0; j < FlowN; j++)
-            {
-                var a = 2 * Math.PI * j / FlowN;
-                double ca = Math.Cos(a), sa = Math.Sin(a);
-                var sp = (Math.Sin(3 * a + p1) + Math.Sin(7 * a + p2) + Math.Sin(13 * a + p3)) / 6 + 0.5;
-                var spark = Math.Min(0.25, (sp * 0.2 + Math.Pow(sp, 10)) * react);
-                _fr[j] = u * (ri + 0.3 * n0 + (Noise3(ca * 1.2 + ox, sa * 1.2 + oy, t * 0.5 + o) - 0.5) * 0.5 + breath + spark);
-            }
-            double[] fade = [1, 0.4, 0.22, 0.12];
-            Geometry? core = null;
-            for (var k = 3; k >= 0; k--)
-            {
-                var geo = FlowGeo(c, 1 + k * wi * 0.12);
-                if (k == 0) core = geo;
-                dc.PushOpacity(blobAlpha[i] * fade[k]);
-                dc.DrawGeometry(_flowFill[i], null, geo);
-                dc.Pop();
-            }
-            dc.PushOpacity(Math.Min(1, 0.15 + 0.3 * _fa[i]) * blobAlpha[i]);
-            dc.DrawGeometry(FlowRim, null, core);
-            dc.Pop();
-        }
-    }
-
-    Geometry FlowGeo(Point c, double scale)
-    {
-        for (var j = 0; j < FlowN; j++)
-        {
-            var a = 2 * Math.PI * j / FlowN;
-            _fp[j] = new Point(c.X + Math.Cos(a) * _fr[j] * scale, c.Y + Math.Sin(a) * _fr[j] * scale);
-        }
-        var geo = new StreamGeometry();
-        using (var g = geo.Open())
-        {
-            g.BeginFigure(new Point((_fp[FlowN - 1].X + _fp[0].X) / 2, (_fp[FlowN - 1].Y + _fp[0].Y) / 2), true, true);
-            for (var j = 0; j < FlowN; j++)
-            {
-                var n = _fp[(j + 1) % FlowN];
-                g.QuadraticBezierTo(_fp[j], new Point((_fp[j].X + n.X) / 2, (_fp[j].Y + n.Y) / 2), true, true);
-            }
-        }
-        geo.Freeze();
-        return geo;
-    }
 
     /// <summary>Five large soft blobs drifting on slow orbits round the cover; the bass swells them.</summary>
     void Liquid(DrawingContext dc, double w, double h)
@@ -683,19 +604,6 @@ public class SceneView : FrameworkElement
             var p = new Point(c.X + Math.Cos(ang) * r0 * (0.6 + 0.15 * k), c.Y + Math.Sin(ang * 1.3 + k) * r0 * (0.5 + 0.1 * k));
             var r = r0 * (1.4 + 0.15 * k) * (1 + 0.35 * _bass);
             dc.DrawEllipse(_liquid[k], null, p, r, r);
-        }
-    }
-
-    /// <summary>Five concentric thin contours, rippling with noise; fainter outward.</summary>
-    void RingsStyle(DrawingContext dc, double w, double h)
-    {
-        var (c, r0) = Center(w, h);
-        var amp = 0.03 + 0.09 * _bass;
-        for (var k = 0; k < _ringPens.Length; k++)
-        {
-            int kk = k;
-            dc.DrawGeometry(null, _ringPens[k], Rim(c, r0 * (1.05 + 0.28 * k) * (1 + 0.04 * _bass),
-                (th, band) => 1 + amp * Noise(Math.Cos(th) * 2.5 + kk * 1.7, Math.Sin(th) * 2.5, _phase * (0.5 + 0.1 * kk)), 72));
         }
     }
 

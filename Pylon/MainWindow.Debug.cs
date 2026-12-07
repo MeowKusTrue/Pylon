@@ -24,7 +24,7 @@ public partial class MainWindow
     /// <summary>
     /// Debug-only UI test hook: PYLON_SNAP=out.png renders the window to a PNG (no input injection, no focus needed) and exits.
     /// PYLON_SNAP_DO is a ';'-separated script: library:Videos | folder:&lt;dir&gt; | row:&lt;title&gt; | menu | ctx | search:&lt;text&gt; |
-    /// set:key=value | settings:Category | fx:audio|video | mini | minimal | customize | hotkeys | onboarding | about | wait:&lt;sec&gt; | dialog:playlist|stream|subs
+    /// set:key=value | screen:&lt;file&gt; (PrintWindow, shows shaders) | onscreen (move the off-screen test window onto the desktop, behind others: ps_3_0 effects need a display) | scenestate | scenebench:&lt;sec&gt; | settings:Category | fx:audio|video | mini | minimal | customize | hotkeys | onboarding | about | wait:&lt;sec&gt; | dialog:playlist|stream|subs
     /// </summary>
     async void DebugSnapshot()
     {
@@ -853,9 +853,36 @@ public partial class MainWindow
                 case "hooks":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), $"tier={System.Windows.Media.RenderCapability.Tier >> 16} mode={(PresentationSource.FromVisual(this) as HwndSource)?.CompositionTarget.RenderMode} motion=[{Motion.DebugDrivers()}] lyricsHooked={LyricsPane.DebugHooked} musicSpectrum={MusicSpectrum.DebugHooked} videoSpectrum={VideoSpectrum.DebugHooked}{Environment.NewLine}");
                     break;
+                case "onscreen":
+                    Left = SystemParameters.WorkArea.Left;
+                    Top = SystemParameters.WorkArea.Top;
+                    SetWindowPos(new WindowInteropHelper(this).Handle, 1, 0, 0, 0, 0, 0x13);
+                    break;
+                case "scenestate":
+                    File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), Scene.DebugState() + Environment.NewLine);
+                    break;
                 case "lyricsstate":
                     File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), LyricsPane.DebugState() + Environment.NewLine);
                     break;
+                case "screen":
+                    {
+                        ScreenShot(new WindowInteropHelper(shot ?? this).Handle, arg);
+                        var popupList = FindPopups();
+                        for (var pn = 0; pn < popupList.Count; pn++)
+                            if (PresentationSource.FromVisual(popupList[pn]) is HwndSource popupSrc) ScreenShot(popupSrc.Handle, Path.ChangeExtension(arg, $".popup{pn}.png"));
+                        break;
+                    }
+                case "scenebench":
+                    {
+                        using var benchProc = Process.GetCurrentProcess();
+                        var (benchFrames, benchCpu, benchT0) = (SceneView.Frames, benchProc.TotalProcessorTime, Stopwatch.GetTimestamp());
+                        await Task.Delay(TimeSpan.FromSeconds(double.Parse(arg, System.Globalization.CultureInfo.InvariantCulture)));
+                        benchProc.Refresh();
+                        var wall = Stopwatch.GetElapsedTime(benchT0).TotalSeconds;
+                        File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"),
+                            $"scenebench style={Settings.Str("ui.scene")} quality={Settings.Str("ui.scenequality")} fps={(SceneView.Frames - benchFrames) / wall:0.0} cpu={(benchProc.TotalProcessorTime - benchCpu).TotalSeconds / wall * 100:0.0}% of one core over {wall:0.0}s{Environment.NewLine}");
+                        break;
+                    }
                 case "wait": await Task.Delay(TimeSpan.FromSeconds(double.Parse(arg, System.Globalization.CultureInfo.InvariantCulture))); break;
                 case "hotkeys" or "onboarding" or "about" or "dialog":
                     _ = Dispatcher.BeginInvoke(async () =>
@@ -917,6 +944,36 @@ public partial class MainWindow
     static List<FrameworkElement> FindPopups() =>
         PresentationSource.CurrentSources.OfType<HwndSource>().Select(s => s.RootVisual).OfType<FrameworkElement>()
             .Where(v => v.GetType().Name == "PopupRoot" && v.ActualWidth > 0).ToList();
+
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+
+    static void ScreenShot(IntPtr hwnd, string file)
+    {
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r) || r.right <= r.left) return;
+        var screen = GetDC(IntPtr.Zero);
+        var mem = CreateCompatibleDC(screen);
+        var bmp = CreateCompatibleBitmap(screen, r.right - r.left, r.bottom - r.top);
+        var old = SelectObject(mem, bmp);
+        PrintWindow(hwnd, mem, 2);
+        var src = new FormatConvertedBitmap(Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()), PixelFormats.Bgr32, null, 0);
+        SelectObject(mem, old);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        ReleaseDC(IntPtr.Zero, screen);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(src));
+        using var fs = File.Create(file);
+        enc.Save(fs);
+    }
 
     static void Snap(FrameworkElement v, string file)
     {

@@ -9,7 +9,7 @@ namespace Pylon;
 /// <summary>The "Visualization" card: live previews of every full-screen style, the bars under the cover, brightness, sensitivity, frame rate, colors. Everything applies at once; previews run only while it is open.</summary>
 public static class VizPanel
 {
-    static readonly string[] Keys = ["ui.scene", "ui.spectrumstyle", "ui.sceneopacity", "ui.scenegain", "ui.scenefps", "ui.scenecolors"];
+    static readonly string[] Keys = ["ui.scene", "ui.spectrumstyle", "ui.sceneopacity", "ui.scenegain", "ui.scenefps", "ui.scenequality", "ui.scenecolors"];
     static Popup? _open;
 
     public static void Show(FrameworkElement anchor, PlacementMode placement, BitmapSource? cover, bool playing)
@@ -37,6 +37,15 @@ public static class VizPanel
 
         var views = new List<SceneView>();
         var tiles = new List<(string Style, Border Frame)>();
+
+        var scroll = (ScrollViewer)card.Child;
+        void Cull()
+        {
+            var port = new Rect(0, 0, scroll.ViewportWidth, scroll.ViewportHeight);
+            foreach (var v in views)
+                v.Visibility = v.RenderSize.Height <= 0 || !v.IsDescendantOf(scroll) || port.IntersectsWith(v.TransformToAncestor(scroll).TransformBounds(new Rect(v.RenderSize))) ? Visibility.Visible : Visibility.Hidden;
+        }
+        scroll.ScrollChanged += (_, _) => Cull();
 
         void Stop()
         {
@@ -81,7 +90,7 @@ public static class VizPanel
             var box = new Border { Width = 86, Height = 70, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)), Clip = new RectangleGeometry(new Rect(0, 0, 86, 70), 8, 8), Child = host };
             if (style != "Off")
             {
-                var view = new SceneView { ForceStyle = style, MaxFps = 30, Cover = () => new Rect(34, 26, 18, 18) };
+                var view = new SceneView { ForceStyle = style, MaxFps = 20, Cover = () => new Rect(34, 26, 18, 18) };
                 view.SetCover(cover);
                 host.Children.Add(view);
                 if (cover != null) host.Children.Add(new Image { Source = cover, Width = 18, Height = 18, Clip = new RectangleGeometry(new Rect(0, 0, 18, 18), 3, 3), IsHitTestVisible = false });
@@ -127,6 +136,7 @@ public static class VizPanel
             Row("Brightness", Knob("ui.sceneopacity", 0.2, 1, 0.05));
             Row("Sensitivity", Knob("ui.scenegain", 0.5, 2, 0.1));
             Row("Frames per second", Segments([("30", "30"), ("60", "60"), ("120", "120")], Settings.Str("ui.scenefps"), v => Settings.Set("ui.scenefps", v)));
+            Row("Quality", Segments([("Fast", "Fast"), ("Sharp", "Sharp")], Settings.Str("ui.scenequality"), v => Settings.Set("ui.scenequality", v)));
             Row("Colors", Segments([("From cover", "cover"), ("Accent", "accent")], Settings.Str("ui.scenecolors"), v => Settings.Set("ui.scenecolors", v)));
         }
 

@@ -34,6 +34,10 @@ public static class Lyrics
     /// <param name="tags">All of the file's text tags joined, searched for a Spotify link.</param>
     public record Result(LyricsDoc? Document, bool ServiceFailed);
 
+    /// <summary>What a lyrics view says when nothing was found; the hint about a file next to the track only for files on disk.</summary>
+    public static string Missing(bool serviceFailed, bool local) => L.T(serviceFailed ? "Lyrics services could not be reached. Check your connection and try again."
+        : local ? "No lyrics for this track.\nPut a .ttml or .lrc file with the same name next to it." : "No lyrics for this track.");
+
     public static async Task<LyricsDoc?> FindAsync(string path, string title, string? artist, string? album, double duration, string tags = "") =>
         (await FindDetailedAsync(path, title, artist, album, duration, tags)).Document;
 
@@ -79,11 +83,13 @@ public static class Lyrics
         var missed = !fresh && File.Exists(spicyMiss) && DateTime.UtcNow - File.GetLastWriteTimeUtc(spicyMiss) < TimeSpan.FromDays(1);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var lines = LinesAsync(stop.Token);
+        lines.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
         try
         {
             if (SpicyLyrics.Enabled && Settings.Bool("lyrics.online") && !missed)
             {
                 var spicy = SpicyAsync();
+                spicy.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 if (interim != null && await Task.WhenAny(spicy, lines) == lines && !spicy.IsCompleted && lines.IsCompletedSuccessfully && lines.Result is { } early) interim(early);
                 if (await spicy is { } doc) return doc;
             }
@@ -274,6 +280,8 @@ public static class Lyrics
         }
         string? plain = null;
         Exception? error = null;
+        List<Task> started = [];
+        List<Task<string?>> Track(List<Task<string?>> tasks) { started.AddRange(tasks); return tasks; }
         async Task<string?> FirstSynced(List<Task<string?>> pending)
         {
             while (pending.Count > 0)
@@ -287,11 +295,11 @@ public static class Lyrics
         }
         try
         {
-            if (await FirstSynced([.. new[] { (title, artist, album), (cleanTitle, firstArtist, (string?)null) }.Distinct().Select(Get),
-                Search(Q(("track_name", cleanTitle), ("artist_name", firstArtist)))]) is { } synced) return (synced, false);
-            if (await FirstSynced([Search(Q(("q", $"{firstArtist} {cleanTitle}")))]) is { } loose) return (loose, false);
+            if (await FirstSynced(Track([.. new[]{ (title, artist, album), (cleanTitle, firstArtist, (string?)null) }.Distinct().Select(Get),
+                Search(Q(("track_name", cleanTitle), ("artist_name", firstArtist)))])) is { } synced) return (synced, false);
+            if (await FirstSynced(Track([Search(Q(("q", $"{firstArtist} {cleanTitle}")))])) is { } loose) return (loose, false);
         }
-        finally { stop.Cancel(); }
+        finally { stop.Cancel(); try { await Task.WhenAll(started); } catch { } }
         if (plain != null) return (plain, error != null);
         if (error != null) throw error;
         return (null, false);
@@ -510,7 +518,7 @@ public static class Lyrics
             var end = next.Body != null ? next.Start : start + 5;
             var words = WordTimes(body, start, end, offset);
             var lineText = WordTag.Replace(body, "").Trim();
-            if (lineText.Length == 0) { if (lines.Count > 0) lines[^1] = lines[^1] with { End = Math.Min(lines[^1].End, start) }; continue; } // empty line = end of the previous one
+            if (lineText.Length == 0) { if (lines.Count > 0 && start > lines[^1].Start + 0.001) lines[^1] = lines[^1] with { End = Math.Min(lines[^1].End, start) }; continue; } // empty line = end of the previous one
             lines.Add(new LyricLine(start, end, lineText, words, false, []));
         }
         return new LyricsDoc([.. lines], true, source);

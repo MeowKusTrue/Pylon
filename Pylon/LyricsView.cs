@@ -61,6 +61,7 @@ public class LyricsView : Grid
         public ScaleTransform? Zoom;        // Focus: lines other than the current one step back
         public readonly List<Part> Parts = [];
         public ScaleTransform? DotGroup;
+        public TextBlock? Tr;
         public double A, B;
         public int State = -1;              // 0 not yet, 1 being sung, 2 sung
         public bool Hover, Hidden;
@@ -104,9 +105,21 @@ public class LyricsView : Grid
     /// <summary>The user clicked a line: seek here (seconds).</summary>
     public event Action<double>? Seek;
 
-    bool _center;
-    /// <summary>Centred lines.</summary>
-    public bool Center { get => _center; set { if (_center == value) return; _center = value; Restyle(); } }
+    static string AlignName => Settings.Str("lyrics.align");
+
+    static HorizontalAlignment Side(bool opposite) =>
+        AlignName == "Center" ? HorizontalAlignment.Center : opposite == (AlignName != "Right") ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+
+    static TextAlignment TextSide(bool opposite) =>
+        AlignName == "Center" ? TextAlignment.Center : opposite == (AlignName != "Right") ? TextAlignment.Right : TextAlignment.Left;
+
+    static Point Origin(bool opposite) => new(AlignName == "Center" ? 0.5 : opposite == (AlignName != "Right") ? 1 : 0, 0.5);
+
+    void ApplyAlign()
+    {
+        _message.HorizontalAlignment = _loading.HorizontalAlignment = _messageActions.HorizontalAlignment = Side(false);
+        _message.TextAlignment = TextSide(false);
+    }
 
     /// <summary>Forces the text colour (the host sits on a light or see-through background); null = the theme's.</summary>
     public Color? Fg;
@@ -117,7 +130,19 @@ public class LyricsView : Grid
     public double LineHeight => (_ls > 0 ? _ls : FontFor(ActualWidth > 0 ? ActualWidth : 600)) * (1.1818 + 0.24) + (_plate != null ? 10 : 0);
 
     Color? _accent;
-    public Color? Accent { get => _accent; set { if (_accent == value) return; _accent = value; Restyle(); } }
+    public Color? Accent { get => _accent; set { if (_accent == value) return; _accent = value; Recolor(); } }
+
+    double _bottom, _bottomGoal;
+    /// <summary>Space at the bottom kept free of lines (eased in per frame, no layout pass).</summary>
+    public double Bottom { get => _bottomGoal; set { _bottomGoal = Math.Max(0, value); if (!_hooked) _bottom = _bottomGoal; } }
+
+    /// <summary>The view now shows other lyrics or another message.</summary>
+    public event Action? Shown;
+
+    internal Action? RetryAction { get; private set; }
+
+    /// <summary>The text of the line under the pointer, if any.</summary>
+    public string? LineAtMouse => _lines.FirstOrDefault(l => l.Line != null && l.Root.IsMouseOver)?.Line?.Text;
 
     double _inset;
     /// <summary>Space at the top that something floats over (a header): lines are centred below it.</summary>
@@ -142,6 +167,8 @@ public class LyricsView : Grid
         Children.Add(LoadingPanel());
         Children.Add(Scrollbar());
         _message.SetResourceReference(TextBlock.ForegroundProperty, "FgA3");
+        _message.Margin = new Thickness(12, 0, 12, 0);
+        ApplyAlign();
         IsVisibleChanged += (_, _) => Hook();
         // static events: a closed Spotify lyrics window must not stay subscribed (and rebuilt on every theme change)
         Loaded += (_, _) =>
@@ -268,19 +295,77 @@ public class LyricsView : Grid
     /// <summary>The style, font or color setting changed: the lines are built again.</summary>
     public void Restyle()
     {
+        ApplyAlign();
         if (_doc != null) Show(_doc);
         else if (_loading.Visibility == Visibility.Visible) TintShimmer();
     }
 
     // every lyrics view (the pane, the remote, the Spotify lyrics window) follows the settings. "lyrics.font" itself is
     // only the settings row: the font a style uses is "lyrics.font.<style>", which the player writes from it
-    void OnSetting(string key) { if (key is "*" or "lyrics.style" or "lyrics.color" or "lyrics.translation" || key.StartsWith("lyrics.font.")) Restyle(); }
+    void OnSetting(string key)
+    {
+        if (key == "lyrics.color") Recolor();
+        else if (key is "*" or "lyrics.style" or "lyrics.align" or "lyrics.translation" || key.StartsWith("lyrics.font.")) Restyle();
+    }
 
     /// <summary>The song's cover: with "From the cover" the sung words take its color.</summary>
     public void SetCover(BitmapSource? cover)
     {
         _cover = cover;
-        if (_doc != null && _accent == null && Settings.Str("lyrics.color") == "From the cover") Show(_doc);
+        if (_doc != null && _accent == null && Settings.Str("lyrics.color") == "From the cover") Recolor();
+    }
+
+    void Tones()
+    {
+        var fg = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
+        var accent = TryFindResource("Accent") is SolidColorBrush ac ? ac.Color : Colors.Orange;
+        var (main, other) = _cover != null ? SceneView.Palette(_cover, accent) : (accent, accent);
+        var dark = Luminance(fg) > 0.5;
+        var fromCover = Settings.Str("lyrics.color") == "From the cover";
+        _tone = _accent is { } tint ? Readable(tint, dark) : fromCover ? Readable(main, dark) : fg;
+        _edgeTone = _accent != null ? _tone : Readable(fromCover ? other : main, dark);
+        _fg = _accent != null ? Mix(fg, _tone, 0.5) : fg;
+        _glow = _accent != null || fromCover ? _tone : fg;
+        _glowOk = dark;
+    }
+
+    /// <summary>Only the colors changed (text color, accent, cover): the lines keep their place and are painted again.</summary>
+    public void Recolor()
+    {
+        if (_doc == null || _style == "Aurora" || _style != Settings.Str("lyrics.style")) { Restyle(); return; }
+        Tones();
+        foreach (var lv in _lines)
+        {
+            foreach (var p in lv.Parts)
+            {
+                Tint(p);
+                if (p.Letters != null) foreach (var l in p.Letters) Tint(l);
+            }
+            if (lv.Tr != null) lv.Tr.Foreground = new SolidColorBrush(WithAlpha(0.6));
+        }
+        if (_neon?.Root.Child.Effect is DropShadowEffect n) n.Color = _style == "Bloom" ? _edgeTone : _accent ?? (TryFindResource("Accent") is SolidColorBrush a ? a.Color : Colors.Orange);
+    }
+
+    void Tint(Part p)
+    {
+        if (p.E0 == null) return;
+        p.E0.Color = Color.FromArgb(p.E0.Color.A, _tone.R, _tone.G, _tone.B);
+        p.Dim = p.Dot ? p.E0.Color : Color.FromArgb(p.Dim.A, _fg.R, _fg.G, _fg.B);
+        if (p.Glint) { p.EM!.Color = WithAlpha(1); p.E1!.Color = p.E0.Color; }
+        else { p.EM!.Color = _style == "Bloom" ? _edgeTone : p.E0.Color; p.E1!.Color = p.Dim; }
+        if (p.El.Effect is DropShadowEffect g) g.Color = _glow;
+        p.Go = double.NaN;
+    }
+
+    static bool Rtl(string? s)
+    {
+        if (s == null) return false;
+        foreach (var c in s)
+        {
+            if (c is >= '֐' and <= 'ࣿ' or >= 'יִ' and <= '﷿' or >= 'ﹰ' and <= 'ﻼ') return true;
+            if (char.IsLetter(c)) return false;
+        }
+        return false;
     }
 
     /// <summary>The font chosen for this style (each style keeps its own); null: the app's.</summary>
@@ -343,11 +428,14 @@ public class LyricsView : Grid
             _messageActions.Children.Add(button);
         }
         _messageActions.Visibility = Visibility.Visible;
+        RetryAction = retry;
+        Shown?.Invoke();
     }
 
     public void ShowMessage(string text)
     {
         _messageActions.Visibility = Visibility.Collapsed;
+        RetryAction = null;
         _doc = null;
         _lines.Clear();
         _stack.Children.Clear();
@@ -361,6 +449,7 @@ public class LyricsView : Grid
             _loadingText.Text = text;
         }
         Hook();
+        Shown?.Invoke();
     }
 
     void TintShimmer()
@@ -373,6 +462,7 @@ public class LyricsView : Grid
     public void Show(LyricsDoc doc)
     {
         _messageActions.Visibility = Visibility.Collapsed;
+        RetryAction = null;
         _doc = doc;
         _refit.Stop();
         _snap = true;
@@ -382,18 +472,9 @@ public class LyricsView : Grid
         _stack.Children.Clear();
         _message.Visibility = Visibility.Collapsed;
         _loading.Visibility = Visibility.Collapsed;
-        var fg = Fg ?? (TryFindResource("FgA0") is SolidColorBrush b ? b.Color : Colors.White);
         // the sung color: the text's own, or the cover's main tone made readable; Bloom's rim and the glows: the cover's
         // other tone (its main one when the words keep the text color), else the accent
-        var accent = TryFindResource("Accent") is SolidColorBrush ac ? ac.Color : Colors.Orange;
-        var (main, other) = _cover != null ? SceneView.Palette(_cover, accent) : (accent, accent);
-        var dark = Luminance(fg) > 0.5;
-        var fromCover = Settings.Str("lyrics.color") == "From the cover";
-        _tone = _accent is { } tint ? Readable(tint, dark) : fromCover ? Readable(main, dark) : fg;
-        _edgeTone = _accent != null ? _tone : Readable(fromCover ? other : main, dark);
-        _fg = _accent != null ? Mix(fg, _tone, 0.5) : fg;
-        _glow = _accent != null || fromCover ? _tone : fg;
-        _glowOk = dark;
+        Tones();
         _font = FontOf(_style);
         (_mid, _edge) = _style switch { "Bloom" => (0.14, 0.34), "Focus" => (0.0, 0.6), _ => (0.0, 0.2) };
         _lineNo = 0;
@@ -404,7 +485,7 @@ public class LyricsView : Grid
         foreach (var line in doc.Lines)
         {
             var (a, z) = Range(line);
-            if (doc.Synced && a - prevEnd >= GapDots) Add(Dots(prevEnd, a, line.Opposite));
+            if (doc.Synced && a - prevEnd >= GapDots) Add(Dots(prevEnd, a, line.Opposite, Rtl(line.Text)));
             Add(Build(line, doc.Synced, a, z));
             prevEnd = Math.Max(prevEnd, z);
         }
@@ -430,7 +511,8 @@ public class LyricsView : Grid
         _blurFor = -2;
         Hook();
         if (doc.Synced) { _lastFrame = double.NaN; Update(); _lastFrame = double.NaN; }
-        else foreach (var lv in _lines) { lv.Root.Opacity = 0.9; foreach (var p in lv.Parts) Fill(p, 1); }
+        else foreach (var lv in _lines) { lv.Root.Opacity = 0.9; foreach (var p in lv.Parts) { Fill(p, 1); if (p.Letters != null) foreach (var l in p.Letters) Fill(l, 1); } }
+        Shown?.Invoke();
 
         void Add(LineView lv) { _lines.Add(lv); _stack.Children.Add(lv.Root); }
     }
@@ -447,20 +529,21 @@ public class LyricsView : Grid
 
     double IdleZoom => _style == "Focus" ? 0.9 : 0.95;
 
-    LineView Shell(Panel content, bool opposite, Action click)
+    LineView Shell(Panel content, bool opposite, bool rtl, Action click)
     {
         var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
         var root = new Border
         {
             Child = content, Padding = _plate != null ? new Thickness(_ls * 0.3, _ls * 0.12 + 3, _ls * 0.3, _ls * 0.12 + 3) : new Thickness(12, _ls * 0.12, 12, _ls * 0.12), Background = _plate ?? Brushes.Transparent,
             CornerRadius = new CornerRadius(_plate != null ? 10 : 0), Margin = new Thickness(0, _plate != null ? 2 : 0, 0, _plate != null ? 2 : 0),
-            HorizontalAlignment = _center ? HorizontalAlignment.Center : opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            HorizontalAlignment = Side(opposite),
         };
+        if (rtl) root.FlowDirection = FlowDirection.RightToLeft;
         var lv = new LineView { Root = root, Blur = blur };
         if (_style is "Focus" or "Spicy" && _doc?.Synced == true)
         {
             lv.Zoom = new ScaleTransform(IdleZoom, IdleZoom);
-            root.RenderTransformOrigin = new Point(_center ? 0.5 : opposite ? 1 : 0, 0.5);
+            root.RenderTransformOrigin = Origin(opposite);
             root.RenderTransform = lv.Zoom;
         }
         if (_doc?.Synced == true)
@@ -476,9 +559,10 @@ public class LyricsView : Grid
 
     LineView Build(LyricLine line, bool synced, double a, double z)
     {
-        var align = _center ? HorizontalAlignment.Center : line.Opposite ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        var align = Side(line.Opposite);
         var panel = new StackPanel { HorizontalAlignment = align };
-        var lv = Shell(panel, line.Opposite, () => Seek?.Invoke(line.Start));
+        var rtl = Rtl(line.Text);
+        var lv = Shell(panel, line.Opposite, rtl, () => Seek?.Invoke(line.Start));
         _lineNo++;
         lv.Line = line;
         lv.A = a;
@@ -488,12 +572,12 @@ public class LyricsView : Grid
             if (line.Words.Length > 0)
             {
                 var (ga, ge) = _style == "Spicy" ? (0.94, 0.5) : (Sung, Unsung);
-                panel.Children.Add(Words(line.Words, _ls, FontWeights.Bold, ga, ge, align, lv));
+                panel.Children.Add(Words(line.Words, _ls, FontWeights.Bold, ga, ge, align, lv, rtl));
             }
             if (line.Background.Length > 0)
             {
                 // background vocals: smaller and fainter, word by word like the lead (also when they are the whole line)
-                var bg = Words(line.Background, _ls * 0.75, FontWeights.SemiBold, BgSung, BgUnsung, align, lv);
+                var bg = Words(line.Background, _ls * 0.75, FontWeights.SemiBold, BgSung, BgUnsung, align, lv, rtl);
                 if (line.Words.Length > 0) bg.Margin = new Thickness(0, -_ls * 0.1, 0, 0);
                 panel.Children.Add(bg);
             }
@@ -503,7 +587,7 @@ public class LyricsView : Grid
             // line-synced (LRC) or unsynced: the whole line lights up when it starts
             var p = Text(line.Text, _ls, FontWeights.Bold, Sung, Unsung);
             ((TextBlock)p.El).TextWrapping = TextWrapping.Wrap;
-            ((TextBlock)p.El).TextAlignment = _center ? TextAlignment.Center : line.Opposite ? TextAlignment.Right : TextAlignment.Left;
+            ((TextBlock)p.El).TextAlignment = TextSide(line.Opposite);
             p.A = p.B = line.Start;
             p.Plain = true;
             if (synced && _style == "Spicy")
@@ -518,16 +602,20 @@ public class LyricsView : Grid
             lv.Parts.Add(p);
         }
         if (line.Translation != null && Settings.Bool("lyrics.translation"))
-            panel.Children.Add(new TextBlock
+        {
+            var flip = Rtl(line.Translation) != rtl;
+            panel.Children.Add(lv.Tr = new TextBlock
             {
                 Text = line.Translation, FontSize = _ls * 0.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, FontFamily = _font ?? System.Windows.Documents.TextElement.GetFontFamily(this),
                 Foreground = new SolidColorBrush(WithAlpha(0.6)), Margin = new Thickness(0, _ls * 0.08, 0, 0),
-                TextAlignment = _center ? TextAlignment.Center : line.Opposite ? TextAlignment.Right : TextAlignment.Left,
+                TextAlignment = TextSide(line.Opposite != flip),
             });
+            if (flip) lv.Tr.FlowDirection = rtl ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
+        }
         return lv;
     }
 
-    RowWrap Words(Syllable[] words, double size, FontWeight weight, double ga, double ge, HorizontalAlignment align, LineView lv)
+    RowWrap Words(Syllable[] words, double size, FontWeight weight, double ga, double ge, HorizontalAlignment align, LineView lv, bool rtl)
     {
         var wrap = new RowWrap { HorizontalAlignment = align, Align = align };
         int total = 0, before = 0; // the word (a run of joined syllables) this one belongs to: its letters, and those ahead of this syllable
@@ -549,7 +637,7 @@ public class LyricsView : Grid
             var isLong = s.End - s.Start >= LetterMin;
             // Aurora: the sung color drifts along the line, word by word, and a little from line to line
             Color? hue = _style == "Aurora" ? Shift(_edgeTone, (22 * i + 14 * _lineNo) % 90 - 45) : null; // within 45° of the cover's tone
-            if ((isLong || Lettered) && s.Text.Length > 0)
+            if ((isLong || Lettered) && s.Text.Length > 0 && !rtl)
             {
                 // long syllable (or any word in Wave): the letters share its time, a long one ending a little early
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -618,12 +706,12 @@ public class LyricsView : Grid
     }
 
     /// <summary>Three dots filling a long gap, each taking a third of it; they shrink away just before the singing resumes.</summary>
-    LineView Dots(double a, double b, bool opposite)
+    LineView Dots(double a, double b, bool opposite, bool rtl)
     {
-        var group = new StackPanel { Orientation = Orientation.Horizontal, RenderTransformOrigin = new Point(_center ? 0.5 : opposite ? 1 : 0, 0.5) };
+        var group = new StackPanel { Orientation = Orientation.Horizontal, RenderTransformOrigin = Origin(opposite) };
         var scale = new ScaleTransform(1, 1);
         group.RenderTransform = scale;
-        var lv = Shell(group, opposite, () => Seek?.Invoke(a));
+        var lv = Shell(group, opposite, rtl, () => Seek?.Invoke(a));
         lv.A = a;
         lv.B = b;
         lv.DotGroup = scale;
@@ -670,7 +758,7 @@ public class LyricsView : Grid
         if (on == _hooked) return;
         _hooked = on;
         _lastFrame = double.NaN;
-        if (on) CompositionTarget.Rendering += Tick;
+        if (on) { _snap = true; _target = null; _bottom = _bottomGoal; CompositionTarget.Rendering += Tick; }
         else CompositionTarget.Rendering -= Tick;
     }
 
@@ -702,6 +790,9 @@ public class LyricsView : Grid
         if (double.IsNaN(now)) now = _clock.Elapsed.TotalSeconds;
         var dt = double.IsNaN(_lastFrame) ? 0.016 : Math.Clamp(now - _lastFrame, 0, 0.25);
         _lastFrame = now;
+        if (_bottom != _bottomGoal) _bottom = _snap || Math.Abs(_bottomGoal - _bottom) < 0.5 ? _bottomGoal : _bottom + (_bottomGoal - _bottom) * (1 - Math.Exp(-dt / 0.075));
+        var h = ActualHeight - _bottom;
+        var fadeBy = Math.Clamp(h / 2, 24, 70);
 
         // the line being sung (the first one, if lines overlap), else the last one started
         var cur = _lines.FindIndex(l => t >= l.A && t < l.B);
@@ -724,6 +815,7 @@ public class LyricsView : Grid
             }
             if (state != lv.State)
             {
+                if (state == 1 || lv.State == 1) _blurFor = -2;
                 lv.State = state;
                 var near = state == 1 || lv.Hover;
                 Motion.Animate(lv.Root, OpacityProperty, near ? 1 : _style == "Focus" ? 0.32 : state == 2 ? 0.28 : 0.55, near || state != 2 ? Spring.Snappy : Leave);
@@ -738,11 +830,11 @@ public class LyricsView : Grid
             // positions cached "after layout" went stale. When the first line was the collapsed intro dots (never arranged),
             // every line stayed at 0 after a rebuild and the fade hid them all
             var y = VisualTreeHelper.GetOffset(lv.Root).Y + _scroll.Y + _inset;
-            var edge = Math.Clamp(Math.Min(y + lv.Root.ActualHeight, ActualHeight - y) / 70, 0, 1);
+            var edge = Math.Clamp(Math.Min(y + lv.Root.ActualHeight, h - y) / fadeBy, 0, 1);
             var fade = edge * edge * (3 - 2 * edge);
             if (Math.Abs(lv.Root.Child.Opacity - fade) > 0.005) lv.Root.Child.Opacity = fade;
 
-            var visible = y + lv.Root.ActualHeight > -200 && y < ActualHeight + 200;
+            var visible = y + lv.Root.ActualHeight > -200 && y < h + 200;
             // off-screen lines are settled once per state change, not repainted every frame
             if (visible) lv.Painted = -1;
             else if (lv.Painted == state) continue;
@@ -757,7 +849,7 @@ public class LyricsView : Grid
             {
                 var d = Math.Abs(k - cur);
                 var line = _lines[k];
-                var r = line.Hover || cur < 0 || d == 0 || Motion.Lite ? 0 : _style is "Spicy" or "Focus" ? Math.Min(BlurStep * d + (k < cur ? 0.6 : 0), 7) : Math.Min(0.8 * d, 3);
+                var r = line.Hover || cur < 0 || d == 0 || line.State == 1 || Motion.Lite ? 0 : _style is "Spicy" or "Focus" ? Math.Min(BlurStep * d + (k < cur ? 0.6 : 0), 7) : Math.Min(0.8 * d, 3);
                 // an attached effect renders the line off-screen every frame even at radius 0: only lines that are blurred
                 // (or still un-blurring) carry it, and far lines are faint anyway
                 if (d > 8)
@@ -766,7 +858,13 @@ public class LyricsView : Grid
                     Motion.Set(line.Blur, BlurEffect.RadiusProperty, r);
                     continue;
                 }
-                else if (r > 0 || line.Blur.Radius > 0.05) line.Root.Effect = line.Blur;
+                if (d > 3 && !line.Hover && Math.Abs(line.Blur.Radius - r) <= 2)
+                {
+                    Motion.Set(line.Blur, BlurEffect.RadiusProperty, r);
+                    line.Root.Effect = r > 0 ? line.Blur : null;
+                    continue;
+                }
+                if (r > 0 || line.Blur.Radius > 0.05) line.Root.Effect = line.Blur;
                 if (Math.Abs(line.Blur.Radius - r) > 0.05)
                     Motion.Animate(line.Blur, BlurEffect.RadiusProperty, r, Spring.Smooth, done: r == 0 ? () => { if (line.Blur.Radius < 0.05) line.Root.Effect = null; } : null);
                 else if (r == 0) line.Root.Effect = null;
@@ -778,8 +876,18 @@ public class LyricsView : Grid
         if (DateTime.Now < _manualUntil) return;
         var dots = cur >= 0 && _lines[cur].DotGroup != null && _lines[cur].State == 1 ? _lines[cur] : null;
         var next = dots ?? _lines.LastOrDefault(l => l.Line != null && l.A <= t + Look) ?? _lines.FirstOrDefault(l => l.Line != null);
-        if (next == null || !next.Root.IsArrangeValid || next.Root.ActualHeight <= 0 || ActualHeight <= 0) return;
-        var goal = -(VisualTreeHelper.GetOffset(next.Root).Y + next.Root.ActualHeight / 2 - (ActualHeight - _inset) / 2);
+        if (next == null || !next.Root.IsArrangeValid || next.Root.ActualHeight <= 0 || h <= 0) return;
+        // lines sung together (a duet, overlapping timestamps): the middle of all of them, as long as they fit
+        double top = VisualTreeHelper.GetOffset(next.Root).Y, bottom = top + next.Root.ActualHeight, view = h - _inset;
+        if (dots == null)
+            foreach (var o in _lines)
+            {
+                if (o == next || o.Line == null || o.State != 1 || Math.Min(o.B, next.B) - Math.Max(o.A, next.A) < 0.75 || !o.Root.IsArrangeValid) continue;
+                var oy = VisualTreeHelper.GetOffset(o.Root).Y;
+                var (t2, b2) = (Math.Min(top, oy), Math.Max(bottom, oy + o.Root.ActualHeight));
+                if (b2 - t2 <= view) (top, bottom) = (t2, b2);
+            }
+        var goal = -((top + bottom) / 2 - view / 2);
         if (next != _target || _manualUntil != DateTime.MinValue || Math.Abs(goal - _goal) > 1)
         {
             _target = next;

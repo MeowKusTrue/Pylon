@@ -64,12 +64,13 @@ public static class Motion
     {
         public required DependencyObject Target;
         public required DependencyProperty Property;
-        public double Value, Velocity, To, Epsilon;
+        public double Value, Velocity, To, Epsilon, K, C;
         public Spring Spring;
         public Action? Done;
     }
 
     static readonly Dictionary<(DependencyObject, DependencyProperty), Driver> Drivers = new();
+    static readonly List<Driver> Active = new();
     static readonly Stopwatch Clock = new();
     static bool _hooked;
     static double _lastRt = double.NaN;
@@ -101,6 +102,8 @@ public static class Motion
         }
         d.To = to;
         d.Spring = spring;
+        d.K = Math.Pow(2 * Math.PI / spring.Response, 2);
+        d.C = 4 * Math.PI * spring.Damping / spring.Response;
         d.Epsilon = Math.Max(0.0004, Math.Abs(to - d.Value) * 0.0015);
         d.Done = done; // an interrupted animation never reports completion
         if (!_hooked)
@@ -141,10 +144,12 @@ public static class Motion
         }
         else dt = Math.Min(Clock.Elapsed.TotalSeconds, 1 / 20.0);
         Clock.Restart();
+        Active.Clear();
+        Active.AddRange(Drivers.Values); // SetValue can start other springs
         List<Driver>? finished = null;
-        foreach (var d in Drivers.Values.ToArray()) // SetValue can start other springs
+        foreach (var d in Active)
         {
-            double k = Math.Pow(2 * Math.PI / d.Spring.Response, 2), c = 4 * Math.PI * d.Spring.Damping / d.Spring.Response;
+            double k = d.K, c = d.C;
             for (double left = dt; left > 0; left -= 1 / 480.0) // fixed sub-steps keep stiff springs stable
             {
                 var h = Math.Min(left, 1 / 480.0);
@@ -168,6 +173,7 @@ public static class Motion
         {
             CompositionTarget.Rendering -= Tick;
             _hooked = false;
+            Active.Clear();
         }
     }
 
@@ -261,6 +267,14 @@ public static class Motion
         Animate(t, TranslateTransform.YProperty, 0, sp, dy);
         Animate(s, ScaleTransform.ScaleXProperty, 1, sp, scale);
         Animate(s, ScaleTransform.ScaleYProperty, 1, sp, scale);
+    }
+
+    /// <summary>The element was just moved by layout: it starts <paramref name="dx"/> away from its new place and glides in.</summary>
+    public static void Slide(UIElement el, double dx, Spring? spring = null)
+    {
+        if (!Enabled || !ByPointer || Math.Abs(dx) < 0.5) return;
+        var (_, t) = Transforms(el);
+        Animate(t, TranslateTransform.XProperty, 0, spring ?? Spring.Smooth, t.X + dx);
     }
 
     /// <summary>Fades to transparent; <see cref="Set"/> the opacity to show it again.</summary>

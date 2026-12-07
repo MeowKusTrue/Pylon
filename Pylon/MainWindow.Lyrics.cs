@@ -126,8 +126,7 @@ public partial class MainWindow
             if (result.Document != null) { if (!ReferenceEquals(LyricsPane.Doc, result.Document)) LyricsPane.Show(result.Document); }
             else
             {
-                LyricsPane.ShowMessage(L.T(result.ServiceFailed ? "Lyrics services could not be reached. Check your connection and try again."
-                    : "No lyrics for this track.\nPut a .ttml or .lrc file with the same name next to it."));
+                LyricsPane.ShowMessage(Lyrics.Missing(result.ServiceFailed, !path.Contains("://")));
                 LyricsPane.MessageActions(() => LoadLyrics(path, fresh: true), FindLyrics);
             }
         }
@@ -163,6 +162,17 @@ public partial class MainWindow
     internal bool PlaysNow => _index >= 0 && _mp.IsPlaying;
     internal (string Title, string? Artist) LyricsTrack => (_track.Title, _track.Artist);
     internal LyricsDoc? LyricsDocNow => _isAudio && CurrentPath == _lyricsFor ? LyricsPane.Doc : null;
+
+    /// <summary>The stage is Pylon's own (a track is loaded, also paused), as the player decides it (see RemoteShown).</summary>
+    internal bool LyricsOwn => _index >= 0 && !_remoteForced;
+
+    /// <summary>What the lyrics pane shows for the current track: its lyrics, or its message (looking, none, failed).</summary>
+    internal object LyricsStateNow => !_isAudio ? Lyrics.Missing(false, false)
+        : _lyricsFor != CurrentPath || LyricsPane.Doc == null && LyricsPane.Message.Length == 0 ? L.T("Looking for lyrics…")
+        : (object?)LyricsPane.Doc ?? LyricsPane.Message;
+
+    /// <summary>The recording's intro (seconds) when it runs longer than the original; 0 when none.</summary>
+    internal double IntroGap => _lengthFor == CurrentPath && _lengthGap >= 1 ? _lengthGap : 0;
     internal void SeekLyrics(double s) => SeekTo((long)(s * 1000));
 
     public void OpenLyricsWindow()
@@ -180,17 +190,19 @@ public partial class MainWindow
         Osd(L.F("Lyrics timing {0} s", v.ToString("+0.00;-0.00;0")));
     }
 
-    async void FindLyrics()
+    void FindLyrics() => FindLyricsIn(this);
+
+    internal async void FindLyricsIn(Window owner)
     {
         if (CurrentPath is not { } path) return;
         var guess = string.IsNullOrWhiteSpace(_track.Artist) ? _track.Title : $"{_track.Artist} - {_track.Title}";
-        if (DialogWindow.AskName(this, "Find Lyrics", "Artist - Title", "Search Spicy Lyrics and LRCLIB under another name.", "e.g., Daft Punk - Get Lucky", guess) is not { } q) return;
+        if (DialogWindow.AskName(owner, "Find Lyrics", "Artist - Title", "Search Spicy Lyrics and LRCLIB under another name.", "e.g., Daft Punk - Get Lucky", guess) is not { } q) return;
         if (CurrentPath != path) return;
         var track = _track;
         var dash = q.IndexOf(" - ", StringComparison.Ordinal);
         var (artist, title) = dash > 0 ? (q[..dash].Trim(), q[(dash + 3)..].Trim()) : ("", q.Trim());
         LyricsPane.ShowMessage(L.T("Looking for lyrics…"));
-        if (!Settings.Bool("ui.lyrics")) Settings.Set("ui.lyrics", true);
+        if (owner == this && !Settings.Bool("ui.lyrics")) Settings.Set("ui.lyrics", true);
         var cancel = BeginLyricsRequest();
         _prefetchCancel?.Cancel();
         var request = _lyricsRequest;
@@ -227,8 +239,10 @@ public partial class MainWindow
     {
         var k = NudgeKey;
         var offset = k != null ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0;
+        var line = RemoteShown ? null : LyricsPane.LineAtMouse;
         return Sub("Lyrics", null,
     [
+        .. line != null ? new object[] { Item("Copy line", "copy", null, () => CopyText(line)), new Separator() } : [],
         Item("Show lyrics", null, null, () => Settings.Set("ui.lyrics", !Settings.Bool("ui.lyrics")), check: Settings.Bool("ui.lyrics")),
         Item("Find lyrics…", null, null, FindLyrics, enabled: CurrentPath != null),
         Item("Open lyrics file…", null, null, OpenLyricsFile, enabled: CurrentPath is { } p && !p.Contains("://")),

@@ -58,7 +58,13 @@
                     <Setter TargetName="title" Property="Foreground" Value="{DynamicResource FgA0}"/>
                     <Setter TargetName="title" Property="FontWeight" Value="SemiBold"/>
                     <Setter TargetName="eq" Property="Visibility" Value="Visible"/>
-                    <DataTrigger.EnterActions>
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Active}" Value="True"/>
+                        <Condition Binding="{Binding IsVisible, ElementName=eq}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions>
                         <BeginStoryboard x:Name="eqRun">
                             <Storyboard Timeline.DesiredFrameRate="24" RepeatBehavior="Forever">
                                 <DoubleAnimation Storyboard.TargetName="eq1" Storyboard.TargetProperty="ScaleY" From="0.3" To="1" Duration="0:0:0.45" AutoReverse="True" RepeatBehavior="Forever"/>
@@ -66,9 +72,9 @@
                                 <DoubleAnimation Storyboard.TargetName="eq3" Storyboard.TargetProperty="ScaleY" From="0.5" To="0.95" Duration="0:0:0.38" AutoReverse="True" RepeatBehavior="Forever"/>
                             </Storyboard>
                         </BeginStoryboard>
-                    </DataTrigger.EnterActions>
-                    <DataTrigger.ExitActions><StopStoryboard BeginStoryboardName="eqRun"/></DataTrigger.ExitActions>
-                </DataTrigger>
+                    </MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions><StopStoryboard BeginStoryboardName="eqRun"/></MultiDataTrigger.ExitActions>
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding IsHeader}" Value="True">
                     <Setter TargetName="glyph" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="title" Property="Grid.Column" Value="0"/>

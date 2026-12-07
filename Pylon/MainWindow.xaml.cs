@@ -253,6 +253,7 @@ public partial class MainWindow : Window
             _outputWatch?.Dispose();
             BackgroundJobs.CancelAll();
             _duck.Stop();
+            _updateTimer?.Stop();
             _tray?.Dispose();
             _remote?.Dispose();
             _discord?.Dispose();
@@ -1998,13 +1999,15 @@ public partial class MainWindow : Window
         _checked = true;
         ShowWhatsNewIfUpdated();
         AskFileTypesOnce();
-        if (Settings.Bool("general.updates")) Dispatcher.BeginInvoke(() => CheckForUpdates(manual: false), DispatcherPriority.ApplicationIdle);
+        if (Settings.Bool("general.updates")) Dispatcher.InvokeAsync(async () => { await Task.Delay(5000); CheckForUpdates(manual: false); }, DispatcherPriority.ApplicationIdle);
+        _updateTimer ??= new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.Background, (_, _) => { if (Updater.DueForCheck()) CheckForUpdates(manual: false); }, Dispatcher);
         YtDlp.UpdateIfDue();
     }
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
 
     bool _updating;
+    DispatcherTimer? _updateTimer;
 
     /// <summary>Asks GitHub for a newer release. Silent on errors / no update unless the user asked.</summary>
     public async void CheckForUpdates(bool manual, Window? owner = null)
@@ -2028,6 +2031,7 @@ public partial class MainWindow : Window
                 if (manual) MessageBox.Show(owner, L.T("Couldn't check for updates. Check your internet connection."), "Pylon");
                 return;
             }
+            catch (Exception) when (!manual) { return; }
             if (r == null)
             {
                 if (manual) MessageBox.Show(owner, L.F("You're up to date (version {0}).", Updater.Current.ToString(3)), "Pylon");
@@ -2381,7 +2385,7 @@ public partial class MainWindow : Window
         Ambient.Live = on && Settings.Bool("ui.livebg") && !Motion.Lite;
         ApplyMusicBg();
         FitVideo();
-        _ambientTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => { if (AmbientOn && _mp.IsPlaying) GrabAmbient(); }, Dispatcher);
+        _ambientTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => { if (AmbientOn && !Motion.Asleep && _mp.IsPlaying) GrabAmbient(); }, Dispatcher);
         _ambientTimer.IsEnabled = on;
     }
 
@@ -2493,13 +2497,22 @@ public partial class MainWindow : Window
                 _sidebarMeasured = true;
                 if (transition != _sidebarTransition) return;
             }
+            var left = StageLeft();
             Motion.Set(SidebarHost, WidthProperty, Sidebar.Width); ApplyLayout();
+            if (Video.Visibility != Visibility.Visible) Motion.Slide(Stage, left - StageLeft());
         }
         else
         {
-            Motion.Out(Sidebar, () => { Motion.Set(SidebarHost, WidthProperty, 0); Sidebar.Visibility = Visibility.Collapsed; ApplyLayout(); }, dx: -24, spring: Spring.Smooth, animate: Motion.ByPointer);
+            Motion.Out(Sidebar, () =>
+            {
+                var left = StageLeft();
+                Motion.Set(SidebarHost, WidthProperty, 0); Sidebar.Visibility = Visibility.Collapsed; ApplyLayout();
+                if (Video.Visibility != Visibility.Visible) Motion.Slide(Stage, left - StageLeft());
+            }, dx: -24, spring: Spring.Smooth, animate: Motion.ByPointer);
         }
     }
+
+    double StageLeft() => Stage.Margin.Left + (double.IsNaN(SidebarHost.Width) ? 0 : SidebarHost.Width);
 
     /// <summary>
     /// Video sits in a rounded 10px frame; music artwork bleeds to the window edges (per mockup). The 10px gap shrinks as a
@@ -3828,6 +3841,7 @@ public partial class MainWindow : Window
             Placement = below ? (anchor.IsDescendantOf(Sidebar) ? PlacementMode.Right : PlacementMode.Bottom) : PlacementMode.Top,
             VerticalOffset = below ? 12 : -4,
         };
+        if (cm.Placement == PlacementMode.Right) cm.HorizontalOffset = 10;
         // it stays inside the window and scrolls (24 of its height is the shadow's margin)
         var top = anchor.TranslatePoint(new Point(), this).Y;
         var room = cm.Placement switch { PlacementMode.Top => top, PlacementMode.Bottom => ActualHeight - top - anchor.ActualHeight - 12, _ => ActualHeight - top } + 24 - 8;

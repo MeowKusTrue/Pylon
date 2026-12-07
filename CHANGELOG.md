@@ -3,6 +3,24 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.7
+
+<!-- ru -->
+- Визуализация за обложкой: 19 новых шейдерных сцен (Шёлк, Хром, Эфир, Сфера, Дымка, Плазма, Спираль, Частицы, Пучки, Лучи света, Столб, Призма, Нити, Линии, Сетка, Фигуры, Вуаль, новые Сияние и Кольца). Работают на видеокарте, реагируют на бас и удары; ряд «Качество» в панели визуализации.
+- Панель визуализации: плитки с живыми превью.
+- «Только текст»: выравнивание текста (слева, по центру, справа), нижняя панель открывается от середины нижней половины окна, минимум две строки, «Копировать строку» в меню.
+- Громкость Spotify через Web API (нужен Premium); регулировка через микшер Windows — по желанию в настройках.
+- Автопроверка обновлений раз в 6 часов; меню у левой панели не прилипает к ней.
+- Исправлено: «Что-то пошло не так (AggregateException)» при поиске текста; сайдбар не ломает видео при открытии.
+
+<!-- en -->
+- Visualizer behind the cover: 19 new GPU shader scenes (Silk, Chrome, Ether, Orb, Haze, Plasma, Helix, Particles, Beams, Rays, Pillar, Prism, Strands, Lines, Grid, Shapes, Veil, plus new Aurora and Rings). They react to bass and kicks; a Quality row in the visualizer panel.
+- Visualizer panel: tiles with live previews.
+- Lyrics-only window: text alignment (left, center, right), the bottom bar opens from the middle of the lower half, at least two lines, "Copy line" in the menu.
+- Spotify volume through the Web API (Premium required); the Windows mixer route is an opt-in setting.
+- Updates are checked every 6 hours; the menu keeps a gap from the left panel.
+- Fixed: "Something went wrong (AggregateException)" while searching lyrics; the sidebar no longer disturbs video when opening.
+
 ## 2.3.6
 
 <!-- ru -->

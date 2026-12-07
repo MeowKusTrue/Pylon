@@ -86,13 +86,13 @@ public static class Updater
 
     static Version Normalize(Version v) => new(v.Major, Math.Max(0, v.Minor), Math.Max(0, v.Build));
 
-    /// <summary>Daily background check, when enabled in settings.</summary>
+    /// <summary>Background check every 6 hours, when enabled in settings.</summary>
     public static bool DueForCheck()
     {
         if (!Settings.Bool("general.updates")) return false;
         return !DateTime.TryParse(Settings.Str("app.lastupdatecheck"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var last)
                || last.ToUniversalTime() > DateTime.UtcNow
-               || DateTime.UtcNow - last.ToUniversalTime() > TimeSpan.FromDays(1);
+               || DateTime.UtcNow - last.ToUniversalTime() > TimeSpan.FromHours(6);
     }
 
     /// <summary>Automatic offers wait their turn and never bring a hidden player to the foreground. Call on the UI thread.</summary>
