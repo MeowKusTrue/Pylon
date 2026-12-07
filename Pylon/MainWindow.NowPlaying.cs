@@ -127,6 +127,7 @@ public partial class MainWindow
             items.Add(Item("Show lyrics", "microphone-stage", null, () => Settings.Set("ui.lyrics", !Settings.Bool("ui.lyrics")), check: Settings.Bool("ui.lyrics")));
             items.Add(MenuHost(OffsetRow(path), host));
             items.Add(Item("Find other lyrics…", null, null, FindLyrics));
+            items.Add(Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center, ArtImage.Source as System.Windows.Media.Imaging.BitmapSource, _mp.IsPlaying)));
             items.Add(new Separator());
         }
         if (local) items.Add(Item("Edit tags…", "tag", null, () => EditTags(path)));

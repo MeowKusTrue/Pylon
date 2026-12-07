@@ -9,7 +9,7 @@ namespace Pylon;
 /// <summary>The "Visualization" card: live previews of every full-screen style, the bars under the cover, brightness, sensitivity, frame rate, colors. Everything applies at once; previews run only while it is open.</summary>
 public static class VizPanel
 {
-    static readonly string[] Keys = ["ui.scene", "ui.spectrumstyle", "ui.sceneopacity", "ui.scenegain", "ui.scenefps", "ui.scenequality", "ui.scenecolors"];
+    static readonly string[] Keys = ["ui.scene", "ui.spectrumstyle", "ui.sceneopacity", "ui.scenegain", "ui.scenefps", "ui.scenequality", "ui.scenecolors", "ui.scenecover"];
     static Popup? _open;
 
     public static void Show(FrameworkElement anchor, PlacementMode placement, BitmapSource? cover, bool playing)
@@ -141,6 +141,7 @@ public static class VizPanel
             }));
 
             Head("Fine tuning");
+            Row("Cover", Segments([("In the effect", "inside"), ("Separate", "square")], Settings.Str("ui.scenecover"), v => Settings.Set("ui.scenecover", v)));
             Row("Brightness", Knob("ui.sceneopacity", 0.2, 1, 0.05));
             Row("Sensitivity", Knob("ui.scenegain", 0.5, 2, 0.1));
             Row("Frames per second", Segments([("30", "30"), ("60", "60"), ("120", "120")], Settings.Str("ui.scenefps"), v => Settings.Set("ui.scenefps", v)));

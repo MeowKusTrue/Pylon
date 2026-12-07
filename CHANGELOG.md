@@ -3,6 +3,22 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.10
+
+<!-- ru -->
+- Визуализация: можно выбрать, где обложка — внутри эффекта или отдельно (Визуализация… → Обложка).
+- Анимация на паузе идёт с той же частотой кадров, что и при игре; выбранные 120 кадров действуют и для стилей на видеокарте.
+- Правый клик по обложке и по тексту песни открывает одно меню; остальные команды — в «Ещё».
+- Убраны два лишних подменю визуализатора: всё настраивается в окне «Визуализация…».
+- Убраны стили Рябь, Лучи, Горизонт, Жидкость и Голос; вместо них включается Плазма.
+
+<!-- en -->
+- Visualizer: choose whether the cover sits inside the effect or on its own (Visualization… → Cover).
+- The animation keeps its frame rate while paused; 120 frames a second now applies to the GPU styles too.
+- Right-clicking the cover or the lyrics opens the same menu; the other commands are under "More".
+- Two duplicate visualizer submenus are gone: everything is in the "Visualization…" window.
+- The Ripple, Radial, Horizon, Liquid and Voice styles are removed; Plasma takes their place.
+
 ## 2.3.9
 
 <!-- ru -->

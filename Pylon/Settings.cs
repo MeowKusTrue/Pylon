@@ -55,6 +55,7 @@ public static class Settings
         try
         {
             _values = ParseProfile(File.ReadAllText(FilePath));
+            if (_values.GetValueOrDefault("ui.scene") is "Ripple" or "Radial" or "Horizon" or "Liquid" or "Voice") _values.Remove("ui.scene");
         }
         catch (FileNotFoundException) { _values = new(); }
         catch (DirectoryNotFoundException) { _values = new(); }
@@ -468,11 +469,12 @@ public static class Settings
                 Seg("ui.musicbg", "Behind the music", "Blurred cover", "Theme color", "Cover color", "Blurred cover"),
                 T("ui.livebg", "Live background", true, "The blurred picture behind music and video slowly drifts.")),
             Sec("Visualization",
-                C("ui.scene", "Behind the cover", "Plasma", ["Off", "Plasma", "Siri", "Cloud", "Vibe", "Rays", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Horizon", "Liquid", "Voice"],
+                C("ui.scene", "Behind the cover", "Plasma", ["Off", "Plasma", "Siri", "Cloud", "Vibe", "Rays", "Bio", "Wave", "Bloom"],
                     "Animation behind the cover while music plays, in the cover's colors."),
                 C("ui.spectrumstyle", "Under the cover", "Bars", ["Off", "Bars", "Mirror", "Wave", "Pulse"], "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."),
                 S("ui.sceneopacity", "Brightness", 0.75, 0.2, 1, 0.05, ""),
                 S("ui.scenegain", "Sensitivity", 1, 0.5, 2, 0.1, ""),
+                Seg("ui.scenecover", "Cover", "inside", "inside", "square"),
                 Seg("ui.scenefps", "Frames per second", "60", "30", "60", "120"),
                 Seg("ui.scenequality", "Quality", "Fast", "Fast", "Sharp"),
                 Seg("ui.scenecolors", "Colors", "cover", "cover", "accent"),

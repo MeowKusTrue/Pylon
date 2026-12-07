@@ -268,7 +268,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         ctx.End(_query!);
         ctx.Flush();
         _pending = true;
-        _pendingArt = Looks[_style].CoverInside && (_sc.CoverOn > 0 || Frame.Art == null && Frame.Cover != null);
+        _pendingArt = Looks[_style].CoverInside && ArtHidden?.Invoke() != false && (_sc.CoverOn > 0 || Frame.Art == null && Frame.Cover != null);
     }
 
     void Bind(ID3D11RenderTargetView rtv, int w, int h)
@@ -300,7 +300,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
 
     static Vector3 BandCol(VizFrame f, int i) => Vector3.Lerp(Ring(f.Ring, i / 8.0), Ring(f.Ring, i / 8.0 + f.ChromaHue), (float)(f.ChromaStrength * 0.6));
 
-    double Radius(double cover) => Looks[_style].CoverInside && (_artOn || Frame.Art == null) && ArtHidden?.Invoke() == true ? Math.Min(cover, Math.Min(ActualHeight * 0.21, ActualWidth * 0.17)) : cover;
+    double Radius(double cover) => !Looks[_style].CoverInside ? cover : ArtHidden?.Invoke() == false ? cover * 1.3 : (_artOn || Frame.Art == null) && ArtHidden?.Invoke() == true ? Math.Min(cover, Math.Min(ActualHeight * 0.21, ActualWidth * 0.17)) : cover;
 
     void Fill()
     {
@@ -318,7 +318,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         _sc.Time = (float)(f.Time % 3600);
         _sc.Flow = (float)f.Flow;
         _sc.Orb = orb * s;
-        _sc.CoverOn = _artOn && f.Cover != null ? 1 : 0;
+        _sc.CoverOn = _artOn && f.Cover != null && ArtHidden?.Invoke() != false ? 1 : 0;
         _sc.Gain = (float)f.Gain;
         _sc.Bands = V(f.Bass, f.Mid, f.High, f.Level);
         _sc.Rhythm = V(f.Kick, f.Pulse, f.Centroid, f.Calm);

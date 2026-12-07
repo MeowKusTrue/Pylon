@@ -3661,9 +3661,13 @@ public partial class MainWindow : Window
             new Separator(),
             Item("Quit Pylon", "sign-out", KeyOf("quit"), Close),
         };
-        if (_isAudio && _index >= 0 && !RemoteShown && e.OriginalSource is Visual src && (src.IsDescendantOf(ArtFrame) || src.IsDescendantOf(MusicCaption)))
+        if (_isAudio && _index >= 0 && !RemoteShown)
         {
-            ShowAtMouse(NowPlayingItems());
+            var song = NowPlayingItems();
+            if (LyricsPane.IsVisible && LyricsPane.LineAtMouse is { } line) song.Insert(Math.Min(2, song.Count), Item("Copy line", "copy", null, () => CopyText(line)));
+            song.Add(new Separator());
+            song.Add(Sub("More", "dots-three", items));
+            ShowAtMouse(song);
             e.Handled = true;
             return;
         }
@@ -3698,15 +3702,6 @@ public partial class MainWindow : Window
             LyricsMenu(),
             .. RadioMenuItems(path),
             Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center, ArtImage.Source as BitmapSource, _mp.IsPlaying)),
-            Sub("Visualizer", null, [
-                .. new[] { "Off", "Bars", "Mirror", "Wave", "Pulse" }.Select(v => (object)Item(v, null, null, () =>
-                {
-                    Settings.Set("ui.spectrum", "Music"); // the old on/off switch: only the style decides now
-                    Settings.Set("ui.spectrumstyle", v);
-                }, check: (Spectrum.On ? Spectrum.Style : "Off") == v)),
-            ]),
-            Sub("Full-screen visualizer", null, [.. new[] { "Off", "Bio", "Wave", "Bloom", "Ripple", "Radial", "Horizon" }.Select(v =>
-                (object)Item(v, null, null, () => Settings.Set("ui.scene", v), check: (SceneView.On ? SceneView.Style : "Off") == v))]),
             Sub("Background", null, Settings.Find("ui.musicbg")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("ui.musicbg", o), check: Settings.Str("ui.musicbg") == o))),
             .. Recognize.Possible ? new object[] { Item("Recognize song", null, null, () => RecognizeSong(path!), enabled: local) } : [],
             path == null ? Item("Add to playlist", null, null, () => { }, enabled: false) : Sub("Add to playlist", null, playlists),

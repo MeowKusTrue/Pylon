@@ -31,7 +31,7 @@ public class Spectrum : FrameworkElement
         set { if (_active != value) { _active = value; Sync(); } }
     }
 
-    /// <summary>Paused with a track loaded: a slow, quiet "breathing" pattern instead of the sound (no capture, 20 fps).</summary>
+    /// <summary>Paused with a track loaded: a slow, quiet "breathing" pattern instead of the sound (no capture).</summary>
     public bool Idle
     {
         get => _idle;
@@ -65,8 +65,8 @@ public class Spectrum : FrameworkElement
     void Tick(object? sender, EventArgs e)
     {
         var now = _clock.Elapsed.TotalSeconds;
-        if (now < _next - 0.001) return; // 30 updates a second (20 idle), whatever the monitor's rate
-        var step = _active ? 1 / 30.0 : 1 / 20.0;
+        if (now < _next - 0.001) return; // 30 updates a second, whatever the monitor's rate
+        var step = 1 / 30.0;
         _next = now - _next > step ? now + step : _next + step;
         var fall = 0.025 * Math.Min(8, (now - _last) * 60);
         if (!_active)
