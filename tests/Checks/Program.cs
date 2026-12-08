@@ -125,6 +125,8 @@ Check("Spicy background vocals", bgSpicy.Lines.Length == 2 && bgSpicy.Lines[0].B
 Check("Spicy plain lyrics without timed Content", SpicyLyrics.Parse("""
     {"Body":{"Type":"Static","Lines":[{"Text":"Hello"},{"Text":"World"}]}}
     """) is { Synced: false, Lines.Length: 2 });
+Check("Spicy community sync is not replaced by a plainer one", SpicyLyrics.Downgrades("{\"Body\":{\"id\":\"a\",\"source\":\"spicy_lyrics\"}}", "{\"Body\":{\"id\":\"a\",\"source\":\"apple_music\"}}")
+    && !SpicyLyrics.Downgrades("{\"Body\":{\"id\":\"a\",\"source\":\"spicy_lyrics\"}}", "{\"Body\":{\"id\":\"b\",\"source\":\"apple_music\"}}"));
 Check("Spicy null response is not lyrics", SpicyLyrics.Parse("{\"Body\":null}") == null);
 var lrc = Lyrics.ParseLrc("[00:01.00]Hello\n[00:01.00]Привет\n[00:04.00]Next\n", "l")!;
 Check("LRC bilingual", lrc.Lines.Length == 2 && lrc.Lines[0].Translation == "Привет" && lrc.Lines[0].End == 4, $"{lrc.Lines[0].Start}-{lrc.Lines[0].End}");

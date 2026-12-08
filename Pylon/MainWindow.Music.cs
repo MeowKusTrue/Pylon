@@ -61,6 +61,7 @@ public partial class MainWindow
         if (src == CurrentPath && _index >= 0)
         {
             // the song plays on, the radio follows it
+            RememberQueueEdit(new QueueSplice(0, _queue.ToArray(), [src, .. items]));
             _queue.Clear();
             _queue.Add(src);
             _queue.AddRange(items);
@@ -215,7 +216,7 @@ public partial class MainWindow
     /// <summary>Into "Liked songs"; on the radio, a few songs like it come next.</summary>
     public async void LikeSong()
     {
-        if (CurrentPath is not { } src) return;
+        if (!_isAudio || CurrentPath is not { } src) return;
         var liked = Library.Data.Playlists.FirstOrDefault(p => p.Source == "liked");
         if (liked == null) Library.Data.Playlists.Add(liked = new Playlist { Name = L.T("Liked songs"), Source = "liked" });
         if (!liked.Items.Contains(src)) liked.Items.Add(src);
@@ -234,7 +235,7 @@ public partial class MainWindow
     /// <summary>Skipped, and never offered by a radio again.</summary>
     public void DislikeSong()
     {
-        if (CurrentPath == null) return;
+        if (!_isAudio || CurrentPath == null) return;
         Library.Data.Disliked.Add(SongKey(_track.Artist, _track.Title));
         Library.Touch();
         Osd(L.T("Won't come up on the radio again"), 2);

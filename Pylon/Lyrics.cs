@@ -27,6 +27,9 @@ public static class Lyrics
     static readonly string CacheDir = Path.Combine(Library.Dir, "lyrics");
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8), DefaultRequestHeaders = { { "User-Agent", "Pylon (https://github.com/MeowKusTrue/Pylon)" } } };
     static readonly SemaphoreSlim Requests = new(2);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> LastKey = new();
+    public static event Action<string, LyricsDoc>? Shared;
+    public static void Share(string path, LyricsDoc doc) => Shared?.Invoke(path, doc);
 #if DEBUG
     internal static Func<string, string, CancellationToken, Task<LyricsDoc?>>? DebugLookup;
 #endif
@@ -70,7 +73,7 @@ public static class Lyrics
             }
         }
         if (string.IsNullOrWhiteSpace(title)) return null;
-        var key = Key(title, artist, album, duration);
+        var key = LastKey[path] = Key(title, artist, album, duration);
         var cached = Path.Combine(CacheDir, key + ".lrc");
         var spicyCache = Path.Combine(CacheDir, key + ".spicy.json");
         var spicyMiss = Path.Combine(CacheDir, key + ".spicy7.none"); // Spicy has nothing for it: don't ask again
@@ -195,18 +198,19 @@ public static class Lyrics
     public static async Task<LyricsDoc?> SearchAsync(string title, string? artist, string? album, double duration, string queryArtist, string queryTitle)
         => (await SearchDetailedAsync(title, artist, album, duration, queryArtist, queryTitle)).Document;
 
-    public static async Task<Result> SearchDetailedAsync(string title, string? artist, string? album, double duration, string queryArtist, string queryTitle, CancellationToken cancel = default)
+    public static async Task<Result> SearchDetailedAsync(string title, string? artist, string? album, double duration, string queryArtist, string queryTitle, CancellationToken cancel = default, string? path = null)
     {
         cancel.ThrowIfCancellationRequested();
         var failed = false;
         await Requests.WaitAsync(cancel);
-        try { return new(await SearchCoreAsync(title, artist, album, duration, queryArtist, queryTitle, () => failed = true, cancel), failed); }
+        try { return new(await SearchCoreAsync(path, title, artist, album, duration, queryArtist, queryTitle, () => failed = true, cancel), failed); }
         finally { Requests.Release(); }
     }
 
-    static async Task<LyricsDoc?> SearchCoreAsync(string title, string? artist, string? album, double duration, string queryArtist, string queryTitle, Action failure, CancellationToken cancel)
+    static async Task<LyricsDoc?> SearchCoreAsync(string? path, string title, string? artist, string? album, double duration, string queryArtist, string queryTitle, Action failure, CancellationToken cancel)
     {
         var key = Key(title, artist, album, duration);
+        string[] keys = path != null && LastKey.TryGetValue(path, out var loaded) && loaded != key ? [key, loaded] : [key];
         try
         {
             Directory.CreateDirectory(CacheDir);
@@ -215,18 +219,25 @@ public static class Lyrics
             {
                 if (SpicyLyrics.Enabled && await SpicyLyrics.FetchAsync("", queryTitle, queryArtist, duration, "", cancel) is { } json && SpicyLyrics.Parse(json) is { } spicy)
                 {
-                    await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy.json"), json, cancel);
+                    var kept = "";
+                    try { kept = await File.ReadAllTextAsync(Path.Combine(CacheDir, keys[^1] + ".spicy.json"), cancel); }
+                    catch (IOException) { }
+                    if (SpicyLyrics.Downgrades(kept, json) && SpicyLyrics.Parse(kept) is { } community) return community;
+                    foreach (var k in keys) await WriteCacheAsync(Path.Combine(CacheDir, k + ".spicy.json"), json, cancel);
                     return spicy;
                 }
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); spicyFailed = true; failure(); }
             if (await LineLyrics(queryTitle, queryArtist, null, 0, cancel) is not (var lrc, var source, var complete)) return null;
-            File.Delete(Path.Combine(CacheDir, key + ".spicy.json")); // the old pick was wrong
-            File.Delete(Path.Combine(CacheDir, key + ".lrc"));
-            File.Delete(Path.Combine(CacheDir, key + ".netease.lrc"));
-            File.Delete(Path.Combine(CacheDir, key + LinesMiss));
-            if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, key + ".spicy7.none"), "", cancel);
-            if (complete) await WriteCacheAsync(Path.Combine(CacheDir, key + (source == "NetEase" ? ".netease.lrc" : ".lrc")), lrc, cancel);
+            foreach (var k in keys)
+            {
+                File.Delete(Path.Combine(CacheDir, k + ".spicy.json")); // the old pick was wrong
+                File.Delete(Path.Combine(CacheDir, k + ".lrc"));
+                File.Delete(Path.Combine(CacheDir, k + ".netease.lrc"));
+                File.Delete(Path.Combine(CacheDir, k + LinesMiss));
+                if (!spicyFailed) await WriteCacheAsync(Path.Combine(CacheDir, k + ".spicy7.none"), "", cancel);
+                if (complete) await WriteCacheAsync(Path.Combine(CacheDir, k + (source == "NetEase" ? ".netease.lrc" : ".lrc")), lrc, cancel);
+            }
             return Parse(lrc, source);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException) { cancel.ThrowIfCancellationRequested(); failure(); return null; }

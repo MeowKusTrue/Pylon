@@ -23,10 +23,10 @@ public partial class SettingsWindow : Window
         Action rerender = () => { BuildNav(); Render(); };
         ThemeManager.Changed += rerender;
         Closed += (_, _) => ThemeManager.Changed -= rerender;
-        Action<string> onChange = k => { if (k is "general.dev" or "*") Render(); };
+        Action<string> onChange = k => { if (k == "*") Render(); };
         Settings.Changed += onChange;
         Closed += (_, _) => Settings.Changed -= onChange;
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && Keyboard.FocusedElement is not (ComboBoxItem or ComboBox { IsDropDownOpen: true })) Close(); };
     }
 
     public void Show(string category)
@@ -55,6 +55,7 @@ public partial class SettingsWindow : Window
                     Scroller.ScrollToTop();
                     if (Motion.ByPointer) Motion.Pop(Page, dy: 14, scale: 1, spring: Spring.Smooth);
                 };
+                rb.Click += (_, _) => SearchBox.Text = "";
                 Nav.Children.Add(rb);
             }
         }
@@ -67,9 +68,9 @@ public partial class SettingsWindow : Window
         if (q.Length > 0) { RenderSearch(q); return; }
 
         PageTitle.Text = L.T(_current.Title);
-        foreach (var s in _current.Sections.Where(s => s.Visible?.Invoke() != false)) AddSection(s);
+        foreach (var s in _current.Sections) AddSection(s);
         // advanced options are part of the page, under their own heading: a collapsed button at the bottom was easy to miss
-        var advanced = _current.Advanced.Where(s => s.Visible?.Invoke() != false && s.Opts.Any(o => o.Unavailable == null)).ToList();
+        var advanced = _current.Advanced.Where(s => s.Opts.Any(o => o.Unavailable == null)).ToList();
         if (advanced.Count > 0)
         {
             Page.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("DividerDim"), Margin = new Thickness(0, 18, 0, 0) });

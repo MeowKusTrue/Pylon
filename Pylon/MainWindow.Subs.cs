@@ -28,8 +28,8 @@ public partial class MainWindow
             var file = f;
             items.Add(Item(Path.GetFileName(file), null, null, () => SetSecondSubtitle(SubText.Load(file), Path.GetFileName(file)), check: _secondName == Path.GetFileName(file)));
         }
-        // tracks inside the file: subtitle stream N for ffmpeg is the N-th subtitle track libVLC lists
-        var tracks = _mp.SpuDescription.Where(t => t.Id is >= 0 and < Player.SubFileIds).ToList();
+        // tracks inside the file: subtitle stream N for ffmpeg is the N-th subtitle track libVLC lists, attached files come after
+        var tracks = _mp.SpuDescription.Where(t => t.Id is >= 0 and < Player.SubFileIds).Take(Ffmpeg.SubtitleStreams(video)).ToList();
         for (var n = 0; n < tracks.Count; n++)
         {
             var (index, name) = (n, tracks[n].Name ?? L.F("Track {0}", n + 1));

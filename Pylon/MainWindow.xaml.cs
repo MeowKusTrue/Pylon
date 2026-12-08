@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     int _index = -1;
     bool _showRemaining, _fullscreen, _minimal, _mini, _isAudio, _rateApplied, _rescan, _recording, _netPresetApplying;
     long _resumeAt;
-    string? _recordFile;
+    string? _recordFile, _recordSrc;
     string _title = "";
     string? _artist; // media title for history, independent of what the title bar shows
     WindowState _restoreState;
@@ -114,6 +114,8 @@ public partial class MainWindow : Window
         Settings.CheckUpdates = w => CheckForUpdates(manual: true, w);
         Settings.OpenRemote = _ => OpenOtherPlayer();
         Settings.Changed += OnSettingChanged;
+        Sidebar.Navigated += SyncPanelButtons;
+        ApplyKeyTips();
 
         var startVol = Settings.Bool("audio.remember") && Settings.Str("app.volume") != "" ? Settings.Num("app.volume") : Settings.Num("audio.startvol");
         Volume.Value = Math.Min(1, startVol / MaxVolume);
@@ -160,7 +162,7 @@ public partial class MainWindow : Window
         RemotePane.Closed += CloseOtherPlayer;
         Scene.Opacity = SceneView.Brightness;
         LyricsToolsBar.Children.Add(LyricsTools.StyleButton());
-        LyricsToolsBar.Children.Add(LyricsTools.VizButton(() => ArtImage.Source as BitmapSource, () => _mp.IsPlaying));
+        LyricsToolsBar.Children.Add(LyricsTools.VizButton());
         LyricsToolsBar.Children.Add(LyricsTools.OnlyButton(OpenLyricsWindow));
         Motion.AsleepChanged += WatchOtherPlayers;
         Scene.Cover = () => ArtFrame.IsVisible && ArtFrame.ActualWidth > 0 ? ArtFrame.TransformToVisual(Scene).TransformBounds(new Rect(ArtFrame.RenderSize)) : null;
@@ -218,6 +220,7 @@ public partial class MainWindow : Window
             if (WindowState == WindowState.Minimized && _tray != null && Settings.Bool("ui.tray")) Hide(); // minimized to the tray
             FitMaximized();
             MaxBtn.Tag = WindowState == WindowState.Maximized ? "copy" : "square";
+            ApplyKeyTips();
             if (_mini && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
             if (WindowState == WindowState.Minimized && Settings.Bool("ui.pausemin") && _mp.IsPlaying && !_isAudio) _mp.SetPause(true);
         };
@@ -424,8 +427,8 @@ public partial class MainWindow : Window
             foreach (var item in new object[]
             {
                 Item(_mp.IsPlaying ? "Pause" : "Play", _mp.IsPlaying ? "pause" : "play", null, TogglePlay),
-                Item("Previous item", "skip-back", null, Previous, enabled: _index > 0),
-                Item("Next item", "skip-forward", null, Next, enabled: _index >= 0 && _index < _queue.Count - 1),
+                Item("Previous item", "skip-back", null, Previous),
+                Item("Next item", "skip-forward", null, Next),
                 new Separator(),
                 Item("Lyrics only", "microphone-stage-duotone", null, OpenLyricsWindow),
                 Item("Show Pylon", "app-window", null, ShowFromTray),
@@ -1119,6 +1122,9 @@ public partial class MainWindow : Window
     void StartMedia(Media media, string src, bool isUrl, long startAt, bool autoplay, bool? audio = null)
     {
         ++_prebufferId; _prebuffering = false;
+        if (startAt <= 0) _scrobbleFor = null;
+        if (_recording && CurrentPath != _recordSrc) EndRecording();
+        else if (_recording && File.Exists(_recordFile)) _recordFile = _recordFile![..^3] + "+.ts";
         _errorAttempt++;
         _playbackDiagnostics.Clear();
         var ext = isUrl ? "" : Path.GetExtension(src);
@@ -1544,6 +1550,7 @@ public partial class MainWindow : Window
 
     void ShowIdle()
     {
+        EndRecording();
         _index = -1;
         TitleText.Text = MiniTitle.Text = "Pylon";
         Title = "Pylon";
@@ -1616,14 +1623,14 @@ public partial class MainWindow : Window
         if (_stoppedRequest == _playRequest) { PlayAt(_index, startAt: 0); return; }
         EndCrossfade();
         _duckPaused = false;
-        if (_prebuffering) { _prebuffering = false; _prebufferId++; PlayBtn.IsChecked = true; return; } // paused while it was still filling: stays paused
-        if (_softPausing) { _softPausing = false; _ = SoftVolume(0, 1); PlayBtn.IsChecked = false; return; } // pressed again while fading out
+        if (_prebuffering) { _prebuffering = false; _prebufferId++; PlayBtn.IsChecked = MiniPlay.IsChecked = false; return; } // paused while it was still filling: stays paused
+        if (_softPausing) { _softPausing = false; _ = SoftVolume(0, 1); PlayBtn.IsChecked = MiniPlay.IsChecked = true; return; } // pressed again while fading out
         if (_hosting) PartyPaused(_mp.IsPlaying, _partyFrom ?? PartyName); // a watch party: everyone sees who paused
         var pausing = _mp.IsPlaying;
         if (pausing) SaveProgress();
         if (pausing && SoftFades)
         {
-            PlayBtn.IsChecked = true;
+            PlayBtn.IsChecked = MiniPlay.IsChecked = false;
             _softPausing = true;
             var id = _softId + 1;
             await SoftVolume(1, 0);
@@ -1644,7 +1651,7 @@ public partial class MainWindow : Window
             if (SoftFades) { AudioChain.SetVolume(_mp, 0); _ = SoftVolume(0, 1); }
             _mp.SetPause(false);
         }
-        PlayBtn.IsChecked = !_mp.IsPlaying; // optimistic; Refresh() corrects it
+        PlayBtn.IsChecked = MiniPlay.IsChecked = !_mp.IsPlaying; // optimistic; Refresh() corrects it
     }
 
     public void Stop()
@@ -1664,9 +1671,17 @@ public partial class MainWindow : Window
             _pendingStop = Task.Run(async () => { await pending; player.Stop(); });
         }
         else _mp.Stop();
-        if (_recording) ToggleRecord();
         KeepAwake(false);
         Osd(L.T("Stopped"));
+        EndRecording();
+    }
+
+    void EndRecording()
+    {
+        if (!_recording) return;
+        _recording = false;
+        RecordBtn.IsChecked = false;
+        Osd(L.F("Saved {0}", Path.GetFileName(_recordFile)), 3);
     }
 
     public void Next()
@@ -1749,11 +1764,12 @@ public partial class MainWindow : Window
     /// <summary>Skip amounts from Settings → Controls (very short / short / medium / long).</summary>
     public void Skip(int level, int dir) => Jump(dir * (long)(Settings.Num($"controls.skip{level}") * 1000));
 
+    static readonly float[] Rates = [0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f];
+
     public void ChangeRate(int dir)
     {
-        var rates = new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f };
-        var cur = Array.FindIndex(rates, r => r >= _mp.Rate - 0.01f);
-        SetRate(dir == 0 ? 1f : rates[Math.Clamp((cur < 0 ? 3 : cur) + dir, 0, rates.Length - 1)]);
+        var cur = Array.FindIndex(Rates, r => r >= _mp.Rate - 0.01f);
+        SetRate(dir == 0 ? 1f : Rates[Math.Clamp((cur < 0 ? 3 : cur) + dir, 0, Rates.Length - 1)]);
     }
 
     void SetRate(float rate)
@@ -1893,6 +1909,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(dir);
             var name = string.Concat(Path.GetFileNameWithoutExtension(Library.DisplayName(CurrentPath!)).Split(Path.GetInvalidFileNameChars()));
             _recordFile = Path.Combine(dir, $"recording-{DateTime.Now:yyyy-MM-dd-HH'h'mm'm'ss's'}-{name}.ts");
+            _recordSrc = CurrentPath;
             Osd(L.T("Recording…"), 2);
         }
         else Osd(L.F("Saved {0}", Path.GetFileName(_recordFile)), 3);
@@ -1915,7 +1932,7 @@ public partial class MainWindow : Window
 
     public void FocusSearch()
     {
-        if (Sidebar.Visibility != Visibility.Visible) ToggleSidebar();
+        if (!Motion.IsShown(Sidebar)) ToggleSidebar();
         Sidebar.OpenSearch();
     }
 
@@ -1938,6 +1955,7 @@ public partial class MainWindow : Window
     {
         if (_fullscreen) ToggleFullscreen();
         if (_mini) ToggleMiniplayer();
+        _minimal = false;
         FxPanel.ShowTab(video);
         Motion.Set(FxHost, WidthProperty, FxPanel.Width);
         Motion.In(FxPanel, dx: 24, spring: Spring.Smooth, animate: Motion.ByPointer);
@@ -2100,7 +2118,12 @@ public partial class MainWindow : Window
         if (_mp?.OnOwnEngine == true && CurrentPath is { } own && !OwnEngineFits(own)) PlayAt(_index, startAt: Math.Max(0, _mp.Time), autoplay: _mp.IsPlaying);
         switch (key)
         {
-            case "*": ThemeManager.Apply(Settings.Str("general.theme"), Settings.Str("general.accent")); UpdateVolumeMaximum(); ApplyVideoSettings(); ApplyAudioSettings(); UpdateControlButtons(); break;
+            case "*":
+                ThemeManager.Apply(Settings.Str("general.theme"), Settings.Str("general.accent")); UpdateVolumeMaximum(); ApplyVideoSettings(); ApplyAudioSettings(); UpdateControlButtons();
+                ApplyCorners(); Topmost = Settings.Bool("ui.ontop") || _mini; ApplyTray(); ApplyPriority(); ShellRegistration.Autostart(Settings.Bool("general.background"));
+                _hideTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.5, Settings.Num("ui.hideafter"))); Scene.Restyle(); Scene.Opacity = SceneView.Brightness; EnsureOwnEngine();
+                PowerEffectsChanged();
+                break;
             case "general.language": AskRestart(); break;
             case "general.theme" or "general.accent": ThemeManager.Apply(Settings.Str("general.theme"), Settings.Str("general.accent")); break;
             case "ui.corners": ApplyCorners(); break;
@@ -2144,7 +2167,10 @@ public partial class MainWindow : Window
         if (key.StartsWith("fx.eq.")) ApplyEqualizer(edited: true);
         if (key.StartsWith("fxv.") || key.StartsWith("video.")) ApplyVideoSettings();
         if (key.StartsWith("ui.btn.")) UpdateControlButtons();
-        if (key.StartsWith("hotkey.") || key.StartsWith("ghotkey.")) Hotkeys.RegisterGlobal(this);
+        if (key.StartsWith("hotkey.") || key.StartsWith("ghotkey.") || key == "*") Hotkeys.RegisterGlobal(this);
+        if (key.StartsWith("hotkey.") || key is "controls.defaults" or "*") ApplyKeyTips();
+        if (key == "library.enabled") UpdateControlButtons();
+        if (key is "video.deint" or "audio.speakers" && Settings.Str(key) == "Automatic") { _engineTimer.Stop(); _engineTimer.Start(); }
         if (IsAudioFxKey(key)) { _fxTimer.Stop(); _fxTimer.Start(); } // live, no engine restart (debounced for slider drags)
         else if (Settings.IsEngineKey(key)) { _engineTimer.Stop(); _engineTimer.Start(); } // debounce slider drags
     }
@@ -2321,6 +2347,13 @@ public partial class MainWindow : Window
         UpdateAmbient();
         ApplyLyricsLayout();
         UpdateCornerMask();
+        SyncPanelButtons();
+    }
+
+    void SyncPanelButtons()
+    {
+        SidebarBtn.IsChecked = Motion.IsShown(Sidebar);
+        ListBtn.IsChecked = Motion.IsShown(Sidebar) && Sidebar.Current == LibraryPanel.Section.Queue;
     }
 
     bool _remoteForced, _remoteDismissed;
@@ -2332,7 +2365,11 @@ public partial class MainWindow : Window
     bool RemoteShown => !_mini && (_remoteForced || _index < 0 && !_remoteDismissed && Settings.Bool("remote.auto") && RemotePane.HasSession);
 
     /// <summary>Other players are looked for only while the remote may show and the window is awake.</summary>
-    void WatchOtherPlayers() => RemotePane.Watching = !Motion.Asleep && (_remoteForced || _index < 0 && Settings.Bool("remote.auto"));
+    void WatchOtherPlayers()
+    {
+        RemotePane.Watching = !Motion.Asleep && (_remoteForced || _index < 0 && Settings.Bool("remote.auto"));
+        if (_index >= 0 && !_remoteForced && !Motion.Asleep) RemotePane.Unsolo();
+    }
 
     /// <summary>The remote by hand. Pylon's own playback pauses meanwhile: the remote takes its place on the stage.</summary>
     public void OpenOtherPlayer()
@@ -2625,6 +2662,8 @@ public partial class MainWindow : Window
             Left = _restoreBounds.Left; Top = _restoreBounds.Top; Width = _restoreBounds.Width; Height = _restoreBounds.Height;
             WindowState = _restoreState;
         }
+        TitleFullBtn.Tag = FullBtn.Tag = _fullscreen ? "corners-in" : "corners-out";
+        ApplyKeyTips();
         ApplyLayout();
     }
 
@@ -2671,7 +2710,7 @@ public partial class MainWindow : Window
         SubsBtn.Visibility = V(ButtonOn("subs"));
         PSettingsBtn.Visibility = V(ButtonOn("psettings"));
         FullBtn.Visibility = V(ButtonOn("fullscreen"));
-        ListBtn.Visibility = V(ButtonOn("queue"));
+        ListBtn.Visibility = V(ButtonOn("queue") && Settings.Bool("library.enabled"));
         MiniBtn.Visibility = V(ButtonOn("mini"));
         LoopBtn.IsChecked = Settings.Str("playback.repeat") != "Off";
         LoopBtn.Tag = Settings.Str("playback.repeat") == "One" ? "repeat-once" : "repeat";
@@ -2705,7 +2744,7 @@ public partial class MainWindow : Window
         var desc = Vlc.RendererList.FirstOrDefault();
         if (desc.Name == null) return;
         _renderers = new RendererDiscoverer(Vlc, desc.Name);
-        _renderers.ItemAdded += (_, e) => Dispatcher.BeginInvoke(() => _castDevices.Add(e.RendererItem));
+        _renderers.ItemAdded += (_, e) => Dispatcher.BeginInvoke(() => { _castDevices.RemoveAll(d => d.Name == e.RendererItem.Name); _castDevices.Add(e.RendererItem); });
         _renderers.ItemDeleted += (_, e) => Dispatcher.BeginInvoke(() => _castDevices.RemoveAll(d => d.Name == e.RendererItem.Name));
         _renderers.Start();
     }
@@ -2966,7 +3005,7 @@ public partial class MainWindow : Window
     void FolderBtn_Click(object sender, RoutedEventArgs e)
     {
         if (CurrentPath is not { } p || Path.GetDirectoryName(p) is not { } dir) return;
-        if (Sidebar.Visibility != Visibility.Visible) ToggleSidebar();
+        if (!Motion.IsShown(Sidebar)) ToggleSidebar();
         Sidebar.ShowFolder(dir);
     }
 
@@ -3108,7 +3147,7 @@ public partial class MainWindow : Window
         var cast = CastItems();
         cast.Add(new Separator());
         if (_index >= 0 || _cast != null)
-            cast.Add(Item(_cast != null ? "Streaming to TV / phone…" : "Stream to TV / phone…", null, null, StreamToNetwork, check: _cast != null));
+            cast.Add(Item(_cast != null && !_hosting ? "Streaming to TV / phone…" : "Stream to TV / phone…", null, null, StreamToNetwork, check: _cast != null && !_hosting));
         cast.Add(Item("Phone remote…", null, null, ShowRemote, check: _phoneRemote));
 
         var library = new List<object>
@@ -3251,10 +3290,11 @@ public partial class MainWindow : Window
 
     void UpdateThumbPlay()
     {
-        if (_thumbPlay == null || _thumbPlaying == _mp.IsPlaying) return;
-        _thumbPlaying = _mp.IsPlaying;
-        _thumbPlay.ImageSource = ThumbIcon(_mp.IsPlaying ? "pause-fill" : "play-fill");
-        _thumbPlay.Description = L.T(_mp.IsPlaying ? "Pause" : "Play");
+        var playing = RemoteShown ? RemotePane.Playing : _mp.IsPlaying;
+        if (_thumbPlay == null || _thumbPlaying == playing) return;
+        _thumbPlaying = playing;
+        _thumbPlay.ImageSource = ThumbIcon(playing ? "pause-fill" : "play-fill");
+        _thumbPlay.Description = L.T(playing ? "Pause" : "Play");
     }
 
     // ───────── chapters & bookmarks ─────────
@@ -3345,14 +3385,17 @@ public partial class MainWindow : Window
         return Sub(header, glyph,
         [
             Item("Off", null, null, () => SetSleep(0), check: _sleepAt == null && !_sleepEndOfItem),
-            .. new[] { 15, 30, 45, 60, 90 }.Select(m => (object)Item(L.F("{0} min", m), null, null, () => SetSleep(m))),
+            .. new[] { 15, 30, 45, 60, 90 }.Select(m => (object)Item(L.F("{0} min", m), null, null, () => SetSleep(m), check: _sleepAt != null && _sleepMinutes == m)),
             Item("End of current item", null, null, () => SetSleep(-1), check: _sleepEndOfItem, enabled: _index >= 0),
         ]);
     }
 
     /// <summary>Minutes until playback pauses (the last 10 s fade out); -1 = when the current item ends; 0 = off.</summary>
+    int _sleepMinutes;
+
     void SetSleep(int minutes)
     {
+        _sleepMinutes = minutes;
         _sleepEndOfItem = minutes == -1;
         _sleepAt = minutes > 0 ? DateTime.Now.AddMinutes(minutes) : null;
         _sleepTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => SleepTick(), Dispatcher);
@@ -3388,7 +3431,7 @@ public partial class MainWindow : Window
     /// <summary>First press marks A, second marks B and starts looping, third clears it.</summary>
     public void ToggleAbLoop()
     {
-        if (_index < 0 || !_mp.IsSeekable) return;
+        if (_index < 0 || !_mp.IsSeekable) { AbBtn.IsChecked = _loopA >= 0; return; }
         var t = _mp.Time;
         if (_loopA < 0) { _loopA = t; Osd(L.F("Loop start (A): {0}", Fmt(t))); }
         else if (_loopB < 0 && t > _loopA + 300) { _loopB = t; _mp.Time = _loopA; Osd(L.F("A-B loop: {0} – {1}", Fmt(_loopA), Fmt(_loopB))); }
@@ -3604,7 +3647,7 @@ public partial class MainWindow : Window
 
     List<object> CastItems()
     {
-        var items = _castDevices.Select(d => (object)Item(d.Name, "television", null, () => CastTo(d), check: _castingTo == d)).ToList();
+        var items = _castDevices.Select(d => (object)Item(d.Name, "television", null, () => CastTo(d), check: _castingTo?.Name == d.Name)).ToList();
         if (_castingTo != null) items.Add(Item("Stop casting", null, null, () => CastTo(null)));
         if (items.Count == 0) items.Add(Item(Settings.Bool("rec.cast") ? "Searching for devices…" : "Device discovery is off", null, null, () => { }, enabled: false));
         return items; // libVLC renderers; "Stream to TV / phone" is the LAN stream
@@ -3613,20 +3656,21 @@ public partial class MainWindow : Window
     void Stage_RightClick(object sender, MouseButtonEventArgs e)
     {
         Activate();
-        var speeds = new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f };
+        if (RemoteShown && RemotePane.LyricsKey != null) { ShowRemoteMenu(RemotePane); e.Handled = true; return; }
+        var song = _isAudio && _index >= 0;
         var items = new object[]
         {
             Item(_mp.IsPlaying ? "Pause" : "Play", _mp.IsPlaying ? "pause" : "play", KeyOf("play"), TogglePlay),
             Item("Stop", "stop", KeyOf("stop"), Stop, enabled: _index >= 0),
-            Item("Previous item", "skip-back", KeyOf("prev"), Previous, enabled: _index > 0),
-            Item("Next item", "skip-forward", KeyOf("next"), Next, enabled: _index >= 0 && _index < _queue.Count - 1),
+            Item("Previous item", "skip-back", KeyOf("prev"), Previous),
+            Item("Next item", "skip-forward", KeyOf("next"), Next),
             Item(_recording ? "Stop recording" : "Record", "record", KeyOf("record"), ToggleRecord, check: _recording, enabled: _index >= 0),
             Item(_minimal ? "Show UI" : "Hide UI", "eye-slash", KeyOf("hideui"), ToggleMinimal, check: _minimal),
             new Separator(),
             Sub("Playback", "play-circle", [
-                Sub("Speed", null, speeds.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01))),
+                Sub("Speed", null, Rates.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01))),
                 new Separator(),
-                Item("Repeat one", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "One" ? "Off" : "One"), check: Settings.Str("playback.repeat") == "One"),
+                .. song ? [] : new object[] { Item("Repeat one", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "One" ? "Off" : "One"), check: Settings.Str("playback.repeat") == "One") },
                 Item("Repeat all", null, null, () => Settings.Set("playback.repeat", Settings.Str("playback.repeat") == "All" ? "Off" : "All"), check: Settings.Str("playback.repeat") == "All"),
                 Item("Shuffle", null, null, () => Settings.Set("playback.shuffle", !Settings.Bool("playback.shuffle")), check: Settings.Bool("playback.shuffle")),
                 Item("Next frame", null, KeyOf("frame"), NextFrame, enabled: _index >= 0 && !_isAudio),
@@ -3639,7 +3683,7 @@ public partial class MainWindow : Window
                 BookmarksMenu(),
                 SleepMenu(null),
             ]),
-            _isAudio ? Sub("Track", "music-note", TrackMenuItems()) : Sub("Video", "monitor", [
+            _isAudio ? Sub("Track", "music-note", TrackMenuItems(song)) : Sub("Video", "monitor", [
                 Item("Fullscreen", null, KeyOf("fullscreen"), ToggleFullscreen, check: _fullscreen),
                 Item("Take snapshot", null, KeyOf("snapshot"), Snapshot, enabled: _index >= 0 && !_isAudio),
                 Sub("Aspect ratio", null, Settings.Find("video.aspect")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("video.aspect", o), check: Settings.Str("video.aspect") == o))),
@@ -3648,26 +3692,26 @@ public partial class MainWindow : Window
                 Item("Contact sheet…", null, null, MakeContactSheet, enabled: !_isAudio && CurrentPath is { } cs && !cs.Contains("://")),
                 Sub("Deinterlace", null, new[] { "Automatic", "On", "Off" }.Select(o => (object)Item(o, null, null, () => Settings.Set("video.deint", o), check: Settings.Str("video.deint") == o))),
                 // the GPU's own enhancements (NVIDIA RTX Video, Intel VSR), one click instead of Settings → Video
-                Item("Super Resolution (RTX / Intel)", null, null, () => Settings.Set("video.upscale", Settings.Str("video.upscale") == "Super Resolution" ? "Linear" : "Super Resolution"), check: Settings.Str("video.upscale") == "Super Resolution"),
-                Item("HDR from SDR (RTX Video HDR)", null, null, () => Settings.Set("video.hdr", Settings.Str("video.hdr") == "Generate HDR from SDR" ? "Auto" : "Generate HDR from SDR"), check: Settings.Str("video.hdr") == "Generate HDR from SDR"),
+                Item("Super Resolution (RTX / Intel)", null, null, () => ToggleChoice("video.upscale", "Super Resolution", "Linear"), check: Settings.Str("video.upscale") == "Super Resolution"),
+                Item("HDR from SDR (RTX Video HDR)", null, null, () => ToggleChoice("video.hdr", "Generate HDR from SDR", "Auto"), check: Settings.Str("video.hdr") == "Generate HDR from SDR"),
                 Sub("Background", null, Settings.Find("ui.videobg")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("ui.videobg", o), check: Settings.Str("ui.videobg") == o))),
             ]),
             Sub("Audio", "speaker-high", AudioMenuItems()),
             Sub("Subtitle", "subtitles", SubtitleMenuItems()),
-            Item("More settings", "sliders-horizontal", KeyOf("effects"), ToggleEffects),
+            Item("Effects & filters", "sliders-horizontal", KeyOf("effects"), ToggleEffects),
             Item("Queue", "queue", KeyOf("queue"), ToggleQueue),
             Sub("Open media", "folder-open", [Item("Open file(s)", null, KeyOf("open"), OpenFiles), Item("Open folder", null, KeyOf("openfolder"), OpenFolder), Item("Open network stream", null, KeyOf("openstream"), OpenStream)]),
             Item("Control another player", "spotify-logo-duotone", null, () => { if (RemoteShown) CloseOtherPlayer(); else OpenOtherPlayer(); }, check: RemoteShown),
             new Separator(),
-            Item("Quit Pylon", "sign-out", KeyOf("quit"), Close),
+            Item("Quit Pylon", "sign-out", KeyOf("quit"), Quit),
         };
-        if (_isAudio && _index >= 0 && !RemoteShown)
+        if (song)
         {
-            var song = NowPlayingItems();
-            if (LyricsPane.IsVisible && LyricsPane.LineAtMouse is { } line) song.Insert(Math.Min(2, song.Count), Item("Copy line", "copy", null, () => CopyText(line)));
-            song.Add(new Separator());
-            song.Add(Sub("More", "dots-three", items));
-            ShowAtMouse(song);
+            var playing = NowPlayingItems();
+            if (LyricsPane.IsVisible && LyricsPane.LineAtMouse is { } line) playing.Insert(Math.Min(2, playing.Count), Item("Copy line", "copy", null, () => CopyText(line)));
+            playing.Add(new Separator());
+            playing.Add(Sub("More", "dots-three", items));
+            ShowAtMouse(playing);
             e.Handled = true;
             return;
         }
@@ -3691,26 +3735,36 @@ public partial class MainWindow : Window
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Osd(e.Message, 5); }
     }
 
+    void ToggleChoice(string key, string on, string fallback)
+    {
+        var now = Settings.Str(key);
+        if (now != on) { Settings.Set("app.before." + key, now); Settings.Set(key, on); }
+        else Settings.Set(key, Settings.Str("app.before." + key) is { Length: > 0 } before ? before : fallback);
+    }
+
     /// <summary>What a music listener reaches for: lyrics, playlists, the file itself.</summary>
-    List<object> TrackMenuItems()
+    List<object> TrackMenuItems(bool more)
     {
         var path = CurrentPath;
         var local = path != null && !path.Contains("://");
         var playlists = PlaylistTargets(path);
-        return
+        var lyrics = (MenuItem)LyricsMenu();
+        if (more) while (lyrics.Items.Count > 0 && !Equals((lyrics.Items[0] as MenuItem)?.Header, L.T("Open lyrics file…"))) lyrics.Items.RemoveAt(0);
+        List<object> items =
         [
-            LyricsMenu(),
-            .. RadioMenuItems(path),
-            Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center, ArtImage.Source as BitmapSource, _mp.IsPlaying)),
+            lyrics,
+            .. more && _radio == null ? [] : RadioMenuItems(path),
+            .. more ? [] : new object[] { Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center)) },
             Sub("Background", null, Settings.Find("ui.musicbg")!.Options.Select(o => (object)Item(o, null, null, () => Settings.Set("ui.musicbg", o), check: Settings.Str("ui.musicbg") == o))),
             .. Recognize.Possible ? new object[] { Item("Recognize song", null, null, () => RecognizeSong(path!), enabled: local) } : [],
             path == null ? Item("Add to playlist", null, null, () => { }, enabled: false) : Sub("Add to playlist", null, playlists),
             !local || !_isAudio ? Item("Add to music", null, null, () => { }, enabled: false)
                 : Sub("Add to music", null, Library.MusicTargets().Select(d => (object)Item(d, "folder", null, () => AddToMusic([path!], d)))),
-            Item("Edit tags…", null, null, () => EditTags(path!), enabled: local),
+            .. more ? [] : new object[] { Item("Edit tags…", null, null, () => EditTags(path!), enabled: local && LibraryPanel.CanEditTags(path!)) },
             Item("Show in Explorer", null, null, () => Process.Start("explorer.exe", $"/select,\"{path}\""), enabled: local),
-            Item("Convert…", null, KeyOf("convert"), OpenConverter, enabled: local),
+            .. more ? [] : new object[] { Item("Convert…", null, KeyOf("convert"), OpenConverter, enabled: local) },
         ];
+        return items;
     }
 
     static readonly System.Text.RegularExpressions.Regex GenericTrack = new(@"^\S+ \d+( - \[[^\]]*\])?$");
@@ -3765,7 +3819,7 @@ public partial class MainWindow : Window
             items.Add(Item(t.Name ?? L.F("Track {0}", id), null, null, () => ChooseSubtitleTrack(id), check: _mp.Spu == id));
         }
         if (items.Count > 0) items.Add(new Separator());
-        items.Add(Item("Add subtitles…", "file-duotone", null, AddSubtitles, enabled: _index >= 0 && CurrentPath?.Contains("://") == false));
+        items.Add(Item("Add subtitles…", "file-duotone", null, AddSubtitles, enabled: _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false));
         if (OnlineSubtitles.Possible) items.Add(Item("Find subtitles online…", "magnifying-glass", null, FindSubtitlesOnline, enabled: _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false));
         var local = _index >= 0 && !_isAudio && CurrentPath?.Contains("://") == false;
         items.Add(Item("Sync subtitles automatically", null, null, SyncSubtitles, enabled: local && SubText.Beside(CurrentPath!).Count > 0));
@@ -3850,9 +3904,8 @@ public partial class MainWindow : Window
 
     void PSettings_Click(object sender, RoutedEventArgs e)
     {
-        var speeds = new[] { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f };
         ShowMenu(PSettingsBtn, [
-            .. speeds.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01)),
+            .. Rates.Select(s => (object)Item(s == 1f ? "Normal speed" : $"{s:0.##}×", null, null, () => SetRate(s), check: Math.Abs(_mp.Rate - s) < 0.01)),
             new Separator(),
             Item("Effects & filters", "sliders-horizontal-duotone", KeyOf("effects"), ToggleEffects),
             Item("Playback settings…", "gear-six-duotone", null, () => OpenSettings("Playback")),

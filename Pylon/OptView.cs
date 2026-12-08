@@ -64,6 +64,12 @@ public static class OptView
             ToolTipService.SetShowOnDisabled(row, true);
             row.ToolTip = L.T(o.Unavailable);
         }
+        if (o.Needs is (var needKey, var needValue))
+        {
+            void Sync() { row.IsEnabled = Settings.Str(needKey) == needValue; row.Opacity = row.IsEnabled ? 1 : 0.45; }
+            Sync();
+            Bind(row, needKey, Sync);
+        }
         return row;
     }
 
@@ -149,13 +155,13 @@ public static class OptView
                 void Commit()
                 {
                     if (double.TryParse(box.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-                        Settings.Set(o.Key, Math.Clamp(d, o.Min, o.Max));
+                        Settings.Set(o.Key, Math.Clamp(Math.Round(Math.Round(d / o.Step) * o.Step, 2), o.Min, o.Max));
                     box.Text = Fmt(Settings.Num(o.Key), o.Step);
                 }
                 Bind(box, o.Key, () => { if (!box.IsKeyboardFocused) box.Text = Fmt(Settings.Num(o.Key), o.Step); });
                 box.LostKeyboardFocus += (_, _) => Commit();
                 box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Commit(); };
-                box.MouseWheel += (_, e) => { Settings.Set(o.Key, Math.Clamp(Settings.Num(o.Key) + Math.Sign(e.Delta) * o.Step, o.Min, o.Max)); e.Handled = true; };
+                box.MouseWheel += (_, e) => { Settings.Set(o.Key, Math.Clamp(Settings.Num(o.Key) + Math.Sign(e.Delta) * o.Step, o.Min, o.Max)); box.Text = Fmt(Settings.Num(o.Key), o.Step); e.Handled = true; };
                 var sp = new StackPanel { Orientation = Orientation.Horizontal };
                 sp.Children.Add(box);
                 if (o.Unit.Length > 0) sp.Children.Add(new TextBlock { Text = L.T(o.Unit).Trim(), Foreground = R("FgA3"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Width = 66 });

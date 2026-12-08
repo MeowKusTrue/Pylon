@@ -50,7 +50,7 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0" VerticalAlignment="Center">
                 <Button Style="{StaticResource IconButton}" Tag="minus" Padding="6,2" WindowChrome.IsHitTestVisibleInChrome="True" Click="Min_Click"/>
                 <Button x:Name="MaxBtn" Style="{StaticResource IconButton}" Tag="square" Padding="6,2" WindowChrome.IsHitTestVisibleInChrome="True" Click="Max_Click"/>
-                <Button Style="{StaticResource IconButton}" Tag="corners-out" Padding="6,2" WindowChrome.IsHitTestVisibleInChrome="True" Click="Full_Click" ToolTip="{local:T 'Fullscreen (F)'}"/>
+                <Button x:Name="TitleFullBtn" Style="{StaticResource IconButton}" Tag="corners-out" Padding="6,2" WindowChrome.IsHitTestVisibleInChrome="True" Click="Full_Click" ToolTip="{local:T 'Fullscreen (F)'}"/>
                 <Button Style="{StaticResource IconButton}" Tag="x" Padding="6,2" WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click"/>
             </StackPanel>
         </Grid>
@@ -295,9 +295,9 @@
                         <Button Style="{StaticResource IconButton}" Tag="queue" Margin="4,0,0,0" Click="MiniQueue_Click" ToolTip="{local:T 'Queue'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource IconButton}" Tag="skip-back-fill" Click="Prev_Click" ToolTip="{local:T 'Previous (P)'}"/>
+                        <Button x:Name="MiniPrev" Style="{StaticResource IconButton}" Tag="skip-back-fill" Click="Prev_Click" ToolTip="{local:T 'Previous (P)'}"/>
                         <ToggleButton x:Name="MiniPlay" Style="{StaticResource PlayButton}" Margin="10,0" Click="Play_Click" ToolTip="{local:T 'Play / pause'}"/>
-                        <Button Style="{StaticResource IconButton}" Tag="skip-forward-fill" Click="Next_Click" ToolTip="{local:T 'Next (N)'}"/>
+                        <Button x:Name="MiniNext" Style="{StaticResource IconButton}" Tag="skip-forward-fill" Click="Next_Click" ToolTip="{local:T 'Next (N)'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="MiniMute" Style="{StaticResource IconButton}" Tag="speaker-high" Click="Mute_Click" ToolTip="{local:T 'Mute (M)'}"/>

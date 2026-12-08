@@ -144,6 +144,7 @@ public partial class DialogWindow : Window
         var global = Hotkeys.Actions.ToDictionary(a => a.Id, a => Hotkeys.GlobalGesture(a.Id));
         Button? capturing = null;
         Action<string>? capture = null;
+        Action? restore = null;
 
         var search = Input("Search keyboard shortcuts...");
         var field = new ComboBox { Style = (Style)Application.Current.FindResource("Dropdown"), Width = 160, Margin = new Thickness(12, 0, 0, 0), ItemsSource = new[] { L.T("All fields"), L.T("Action"), L.T("Hotkey") }, SelectedIndex = 0 };
@@ -160,13 +161,22 @@ public partial class DialogWindow : Window
         Button KeyButton(string id, Dictionary<string, string> map)
         {
             var b = new Button { Style = (Style)Application.Current.FindResource("SecondaryButton"), Background = R("BgRaised"), HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 140, Height = 30, FontWeight = FontWeights.Normal };
-            b.Content = map[id] is { Length: > 0 } g ? Hotkeys.Display(g) : "—";
+            string Shown() => map[id] is { Length: > 0 } g ? Hotkeys.Display(g) : "—";
+            b.Content = Shown();
             b.Click += (_, _) =>
             {
-                if (capturing != null) capturing.Content = "…";
+                restore?.Invoke();
+                restore = () => b.Content = Shown();
                 capturing = b;
                 b.Content = L.T("Press keys… (Backspace clears)");
-                capture = g => { map[id] = g; b.Content = g.Length > 0 ? Hotkeys.Display(g) : "—"; };
+                capture = g =>
+                {
+                    if (g.Length > 0)
+                        foreach (var other in map.Keys.Where(k => k != id && map[k].Split('|').Contains(g)).ToList())
+                            map[other] = string.Join("|", map[other].Split('|').Where(x => x != g));
+                    map[id] = g;
+                    Fill();
+                };
             };
             return b;
         }
@@ -210,7 +220,7 @@ public partial class DialogWindow : Window
         if (!dlg.Run(() => true)) return;
         foreach (var a in Hotkeys.Actions)
         {
-            Settings.Set("hotkey." + a.Id, local[a.Id] == Hotkeys.Base(a.Id) ? "" : local[a.Id]);
+            Settings.Set("hotkey." + a.Id, local[a.Id] == Hotkeys.Base(a.Id) ? "" : local[a.Id] is "" ? "none" : local[a.Id]);
             Settings.Set("ghotkey." + a.Id, global[a.Id]);
         }
     }
@@ -510,8 +520,11 @@ public partial class DialogWindow : Window
             return map;
         }
 
+        var section = Section("Add subtitles", "");
+
         void Refresh()
         {
+            ((TextBlock)section.Children[1]).Text = target.SelectedIndex == 0 ? Path.GetFileName(video) : dir;
             dropText.Text = subs.Count == 0 ? L.T("Drag subtitle files here or click to select them.") : L.F("{0} subtitle file(s) — click to add more.", subs.Count);
             mapping.Children.Clear();
             var map = Map();
@@ -536,7 +549,7 @@ public partial class DialogWindow : Window
         Refresh();
 
         var options = new StackPanel { Orientation = Orientation.Horizontal, Children = { target } };
-        var body = Stack(Section("Add subtitles", $"{(target.SelectedIndex == 0 ? Path.GetFileName(video) : dir)}"), options, drop,
+        var body = Stack(section, options, drop,
             new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = mapping }, Spacer(10));
         dlg = new DialogWindow(owner, "Add subtitles", body) { Width = 1080 };
         return dlg.Run(() => subs.Count > 0) ? Map() : null;

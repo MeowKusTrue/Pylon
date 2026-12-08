@@ -176,9 +176,9 @@ public static class SpotifyApi
     }
 
     /// <summary>Skips ahead to the queued song <paramref name="times"/> places on. Spotify allows it with Premium only.</summary>
-    public static async Task<bool> SkipAsync(int times)
+    public static async Task<HttpStatusCode?> SkipAsync(int times)
     {
-        if (await AccessAsync() is not { } token) return false;
+        if (await AccessAsync() is not { } token) return null;
         try
         {
             for (var k = 0; k < times; k++)
@@ -186,12 +186,12 @@ public static class SpotifyApi
                 using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.spotify.com/v1/me/player/next");
                 req.Headers.Authorization = new("Bearer", token);
                 using var res = await Http.SendAsync(req);
-                if (!res.IsSuccessStatusCode) return false;
+                if (!res.IsSuccessStatusCode) return res.StatusCode;
                 await Task.Delay(300); // Spotify applies them in order only with a little room
             }
-            return true;
+            return HttpStatusCode.OK;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return null; }
     }
 
     static long _volAt;
@@ -286,13 +286,14 @@ public static class LyricsTools
         return b;
     }
 
-    public static ToggleButton VizButton(Func<System.Windows.Media.Imaging.BitmapSource?> cover, Func<bool> playing)
+    public static ToggleButton VizButton()
     {
         var b = new ToggleButton { Style = (Style)Application.Current.FindResource("IconButton"), Tag = "waveform", Padding = new Thickness(3, 2, 3, 2), ToolTip = L.T("Visualization"), VerticalAlignment = VerticalAlignment.Center };
-        void Mark() => b.IsChecked = Settings.Str("ui.scene") != "Off" || Spectrum.On;
+        void Mark() => b.IsChecked = SceneView.On || Spectrum.On;
         Mark();
         Settings.Changed += _ => Mark();
-        b.Click += (_, _) => { Mark(); VizPanel.Show(b, PlacementMode.Bottom, cover(), playing()); };
+        PowerPolicy.Changed += Mark;
+        b.Click += (_, _) => { Mark(); VizPanel.Show(b, PlacementMode.Bottom); };
         return b;
     }
 
@@ -358,7 +359,9 @@ public sealed class RemoteView : Grid
     string? _proc;
     bool _spotify, _webVol;
     double _muteWas;
-    long _audioAt;
+    long _audioAt, _ctlAt;
+    uint _pid;
+    readonly System.Windows.Shapes.Rectangle _bg = new();
 
     /// <summary>Another app is playing something this view can show.</summary>
     public bool HasSession => _session != null && _for != null;
@@ -373,7 +376,7 @@ public sealed class RemoteView : Grid
     readonly TextBlock _empty = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) };
 
     /// <summary>The host wants to know about other players (Pylon idle, window awake): polls every 1.5 s, else nothing.</summary>
-    public bool Watching { get => _poll.IsEnabled; set { if (value == _poll.IsEnabled) return; _poll.IsEnabled = value; if (value) _ = Refresh(); else { Hook(null); Unsolo(); } } }
+    public bool Watching { get => _poll.IsEnabled; set { if (value == _poll.IsEnabled) return; _poll.IsEnabled = value; if (value) _ = Refresh(); else { Hook(null); if (!Motion.Asleep) Unsolo(); } } }
 
     double Now => _position + (_playing ? (DateTime.UtcNow - _at).TotalSeconds * _rate : 0);
 
@@ -383,17 +386,13 @@ public sealed class RemoteView : Grid
     internal string ArtistText => _artist.Text;
     internal string AppText => _app.Text;
     internal ImageSource? CoverImage => _cover.Source;
+    internal bool Playing => _playing;
+    internal bool VizPlaying => _playing && (Spectrum.On || SceneView.On);
+    internal uint? TapPid => _viz.Active || _scene.Active ? _pid : null;
     internal string? SpotifyId => _spotifyId;
     internal string? Proc => _proc;
     internal string? LineAtMouse => _lyrics.LineAtMouse;
-    internal int? VolumePercent => _proc != null ? (int)Math.Round(_vol.Value * 100) : null;
-
-    internal void RefreshAudio()
-    {
-        if (_session == null || _for == null) return;
-        _audioAt = 0;
-        SyncAudio(true);
-    }
+    internal int? VolumePercent => _volRow.Visibility == Visibility.Visible ? (int)Math.Round(_vol.Value * 100) : null;
 
     internal void OpenInApp()
     {
@@ -436,25 +435,37 @@ public sealed class RemoteView : Grid
     {
         if (_for is not { } key) return;
         var guess = string.IsNullOrWhiteSpace(_artist.Text) ? _title.Text : $"{_artist.Text} - {_title.Text}";
-        if (DialogWindow.AskName(Window.GetWindow(this)!, "Find Lyrics", "Artist - Title", "Search Spicy Lyrics and LRCLIB under another name.", "e.g., Daft Punk - Get Lucky", guess) is not { } q) return;
+        if (DialogWindow.AskName(Window.GetWindow(this)!, "Find Lyrics", "Artist - Title", "Search Spicy Lyrics and LRCLIB under another name.", "e.g., Daft Punk - Get Lucky", guess) is not { } q || _for != key) return;
         var dash = q.IndexOf(" - ", StringComparison.Ordinal);
         var (artist, title) = dash > 0 ? (q[..dash].Trim(), q[(dash + 3)..].Trim()) : ("", q.Trim());
+        CancelLyrics();
+        var cts = _lyricsCts = new CancellationTokenSource();
         _lyrics.ShowMessage(L.T("Looking for lyrics…"));
-        var result = await Lyrics.SearchDetailedAsync(_title.Text, _artist.Text, null, _length0, artist, title);
-        if (_for != key) return;
-        if (result.Document is { } doc) _lyrics.Show(doc);
-        else
+        try
         {
-            _lyrics.ShowMessage(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q));
-            _lyrics.MessageActions(FindOtherLyrics, FindOtherLyrics);
+            var result = await Lyrics.SearchDetailedAsync(_title.Text, _artist.Text, null, _length0, artist, title, cts.Token, "remote://" + key);
+            if (_for != key || _lyricsCts != cts) return;
+            if (result.Document is { } doc) { _lyrics.Show(doc); Lyrics.Share("remote://" + key, doc); }
+            else
+            {
+                _lyrics.ShowMessage(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q));
+                _lyrics.MessageActions(FindOtherLyrics, FindOtherLyrics);
+            }
         }
+        catch (OperationCanceledException) { }
+    }
+
+    void OnShared(string path, LyricsDoc doc)
+    {
+        if (path != LyricsKey || ReferenceEquals(_lyrics.Doc, doc)) return;
+        CancelLyrics();
+        _lyrics.Show(doc);
     }
 
     public RemoteView()
     {
-        var bg = new System.Windows.Shapes.Rectangle();
-        bg.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "StageBg");
-        Children.Add(bg);
+        _bg.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "StageBg");
+        Children.Add(_bg);
         Children.Add(_backdrop);
         Children.Add(_scene);
         Children.Add(_viz);
@@ -477,8 +488,8 @@ public sealed class RemoteView : Grid
         _play.Click += (_, _) => TogglePlay();
         prev.Click += (_, _) => Previous();
         next.Click += (_, _) => Next();
-        _shuffle.Click += (_, _) => _ = _session?.TryChangeShuffleActiveAsync(_shuffle.IsChecked == true);
-        _repeat.Click += (_, _) => _ = _session?.TryChangeAutoRepeatModeAsync(_repeat.IsChecked == true ? Windows.Media.MediaPlaybackAutoRepeatMode.List : Windows.Media.MediaPlaybackAutoRepeatMode.None);
+        _shuffle.Click += (_, _) => { _ctlAt = Environment.TickCount64; _ = _session?.TryChangeShuffleActiveAsync(_shuffle.IsChecked == true); };
+        _repeat.Click += (_, _) => { _ctlAt = Environment.TickCount64; _repeat.Tag = "repeat"; _ = _session?.TryChangeAutoRepeatModeAsync(_repeat.IsChecked == true ? Windows.Media.MediaPlaybackAutoRepeatMode.List : Windows.Media.MediaPlaybackAutoRepeatMode.None); };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         foreach (var b in new Control[] { _shuffle, prev, _play, next, _repeat }) { b.Margin = new Thickness(b == _play ? 12 : 6, 0, b == _play ? 12 : 6, 0); b.VerticalAlignment = VerticalAlignment.Center; buttons.Children.Add(b); }
 
@@ -526,15 +537,28 @@ public sealed class RemoteView : Grid
         _mixerScroll = new ScrollViewer { Content = new StackPanel { Children = { mixerBar, _empty, _mixer } }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
         _mixerScroll.IsVisibleChanged += (_, _) => { SyncMixPoll(); if (_mixerScroll.IsVisible) RefreshMixer(); };
         _scene.Sung = () => _lyrics.Singing();
+        _scene.CoverInside = inside =>
+        {
+            _cover.Opacity = inside ? 0 : 1;
+            if (inside) _art.Background = Brushes.Transparent;
+            else _art.SetResourceReference(Border.BackgroundProperty, "BgB1");
+        };
         _scene.Cover = () => _art.IsVisible && _art.ActualWidth > 0 ? _art.TransformToVisual(_scene).TransformBounds(new Rect(_art.RenderSize)) : null;
-        Loaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Motion.AsleepChanged += SyncMixPoll; Settings.Changed -= OnSetting; Settings.Changed += OnSetting; };
-        Unloaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Settings.Changed -= OnSetting; CancelLyrics(); Unsolo(); StopViz(); };
+        _scene.Text = () =>
+        {
+            Rect Bounds(FrameworkElement e) => e.TransformToVisual(_scene).TransformBounds(new Rect(e.RenderSize));
+            return _title.IsVisible && _title.ActualWidth > 0 ? Rect.Union(Bounds(_title), Bounds(_artist)) : null;
+        };
+        Loaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Motion.AsleepChanged += SyncMixPoll; Settings.Changed -= OnSetting; Settings.Changed += OnSetting; Lyrics.Shared -= OnShared; Lyrics.Shared += OnShared; ApplyBg(); };
+        Unloaded += (_, _) => { Motion.AsleepChanged -= SyncMixPoll; Settings.Changed -= OnSetting; Lyrics.Shared -= OnShared; CancelLyrics(); Unsolo(); StopViz(); };
+        Application.Current.Exit += (_, _) => Unsolo();
         LoadPresets();
         _lyrics.Clock = () => Now + (LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0);
-        _lyrics.Seek += s => { s -= LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0; _position = s; _at = DateTime.UtcNow; _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks); };
+        _lyrics.Seek += s => { s = Math.Max(0, s - (LyricsKey is { } k ? Library.Data.LyricOffsets.GetValueOrDefault(k) : 0)); _position = s; _at = DateTime.UtcNow; _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks); };
+        _lyrics.Length = () => _length0;
         _lyrics.Margin = new Thickness(0, 12, 0, 0);
         _lyricTools.Children.Add(LyricsTools.StyleButton());
-        _lyricTools.Children.Add(LyricsTools.VizButton(() => _cover.Source as BitmapSource, () => _playing && (Spectrum.On || SceneView.On)));
+        _lyricTools.Children.Add(LyricsTools.VizButton());
         _lyricTools.Children.Add(LyricsTools.OnlyButton(() => (Window.GetWindow(this) as MainWindow)?.OpenLyricsWindow()));
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Children = { _lyricsTab, _queueTab, _mixerTab, _lyricTools } };
         var right = new DockPanel();
@@ -583,7 +607,7 @@ public sealed class RemoteView : Grid
     void Show(UIElement page)
     {
         _lyricsTab.Tag = page == _lyrics;
-        _lyricTools.Visibility = page == _lyrics ? Visibility.Visible : Visibility.Collapsed;
+        _lyricTools.Visibility = page == _lyrics && HasSession ? Visibility.Visible : Visibility.Collapsed;
         var animate = Motion.ByPointer && IsVisible && IsLoaded;
         foreach (var (tab, p) in new[] { (_lyricsTab, (UIElement)_lyrics), (_queueTab, _queueScroll), (_mixerTab, _mixerScroll) })
         {
@@ -699,7 +723,7 @@ public sealed class RemoteView : Grid
     void SyncAudio(bool on, Dictionary<string, (float Volume, bool Muted)>? audio = null)
     {
         string? app = null;
-        if (audio == null && on && Environment.TickCount64 - _audioAt < 2000) return; // the COM walk: on a change and every 2 s, not every poll
+        if (audio == null && on && Environment.TickCount64 - _audioAt < 2000) { SyncViz(true); return; } // the COM walk: on a change and every 2 s, not every poll
         if (on && _session != null)
         {
             if (audio == null) { audio = OtherAudio.Apps(); _audioAt = Environment.TickCount64; }
@@ -709,6 +733,7 @@ public sealed class RemoteView : Grid
             if (aumid != null) { var guess = ProcessOf(aumid); app = audio.Keys.FirstOrDefault(a => Same(a, guess)); }
         }
         _proc = app;
+        _pid = app != null ? OtherAudio.RootPid(app) : 0;
         if (on && _session != null && _spotify) _ = ShowSpotifyVolume(app != null ? audio![app] : null);
         else
         {
@@ -717,17 +742,39 @@ public sealed class RemoteView : Grid
             _volRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (show) ShowVolume(audio![app!].Volume, audio[app!].Muted);
         }
-        var live = app != null && IsVisible;
-        var bars = live && Spectrum.On;
-        var scene = live && SceneView.On;
-        _viz.Visibility = Spectrum.On ? Visibility.Visible : Visibility.Collapsed;
-        _layout.Margin = new Thickness(40, 56, 40, Spectrum.On ? 92 : 28);
-        if (bars || scene) AudioTap.Claim(this, OtherAudio.RootPid(app!)); // before Active: the capture starts on the right process at once
-        _viz.Active = bars && _playing;
-        _viz.Idle = bars && !_playing;
-        _scene.Active = scene && _playing;
-        _scene.Idle = scene && !_playing;
-        if (!bars && !scene) AudioTap.Release(this);
+        SyncViz(on && _session != null);
+    }
+
+    void SyncViz(bool on)
+    {
+        var bars = on && Spectrum.On;
+        var scene = on && SceneView.On;
+        var live = _proc != null && _playing && IsVisible;
+        _viz.Visibility = bars ? Visibility.Visible : Visibility.Collapsed;
+        _layout.Margin = new Thickness(40, 56, 40, bars ? 92 : 28);
+        if (live && (bars || scene)) AudioTap.Claim(this, _pid); // before Active: the capture starts on the right process at once
+        _viz.Active = bars && live;
+        _viz.Idle = bars && IsVisible && !live;
+        _scene.Active = scene && live;
+        _scene.Idle = scene && IsVisible && !live;
+        if (!live || !bars && !scene) AudioTap.Release(this);
+    }
+
+    void ApplyBg()
+    {
+        var mode = Settings.Str("ui.musicbg");
+        var blurred = mode is not ("Theme color" or "Cover color");
+        _backdrop.Visibility = blurred ? Visibility.Visible : Visibility.Collapsed;
+        _backdrop.Live = blurred && Settings.Bool("ui.livebg") && !Motion.Lite;
+        _art.Visibility = Settings.Bool("ui.cover") ? Visibility.Visible : Visibility.Hidden;
+        if (mode == "Cover color" && _cover.Source is BitmapSource bmp && TryFindResource("StageBg") is SolidColorBrush stage)
+        {
+            var c = SceneView.Palette(bmp, (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange).Item1;
+            var tone = new SolidColorBrush(Color.FromRgb((byte)(c.R + (stage.Color.R - c.R) * 0.4), (byte)(c.G + (stage.Color.G - c.G) * 0.4), (byte)(c.B + (stage.Color.B - c.B) * 0.4)));
+            tone.Freeze();
+            _bg.Fill = tone;
+        }
+        else _bg.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "StageBg");
     }
 
     void StopViz()
@@ -740,6 +787,7 @@ public sealed class RemoteView : Grid
     {
         if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _scene.Restyle();
         if (key == "ui.sceneopacity") _scene.Opacity = SceneView.Brightness;
+        if (key is "ui.musicbg" or "ui.livebg" or "ui.cover" or "*") ApplyBg();
         if (key is "other.mixer" or "*") { SyncMixerTab(); if (!OtherAudio.Mixer) Unsolo(); }
         if (key is "other.mixer" or "ui.scene" or "ui.spectrum" or "ui.spectrumstyle" or "*" && _session != null && _for != null) { _audioAt = 0; SyncAudio(true); }
     }
@@ -819,7 +867,7 @@ public sealed class RemoteView : Grid
         foreach (var s in group) Try(() => _ = pause ? s.TryPauseAsync() : s.TryPlayAsync());
     }
 
-    void Unsolo()
+    internal void Unsolo()
     {
         if (_soloWas != null) foreach (var (a, muted) in _soloWas) OtherAudio.Set(a, null, muted);
         _soloWas = null;
@@ -898,7 +946,7 @@ public sealed class RemoteView : Grid
         RefreshMixer();
     }
 
-    public void TogglePlay() { _position = Now; _playing = !_playing; _at = DateTime.UtcNow; _play.IsChecked = _playing; _ = _session?.TryTogglePlayPauseAsync(); }
+    public void TogglePlay() { if (_session == null) { _play.IsChecked = false; return; } _position = Now; _playing = !_playing; _at = DateTime.UtcNow; _play.IsChecked = _playing; _ = _session.TryTogglePlayPauseAsync(); }
     public void Next() { _ = _session?.TrySkipNextAsync(); }
     public void Previous() { _ = _session?.TrySkipPreviousAsync(); }
 
@@ -979,8 +1027,10 @@ public sealed class RemoteView : Grid
         _empty.Visibility = HasSession ? Visibility.Collapsed : Visibility.Visible;
         _layout.ColumnDefinitions[0].Width = HasSession ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         ((FrameworkElement)_layout.Children[1]).Margin = new Thickness(HasSession ? 40 : 0, 0, 0, 0);
+        if (!HasSession && (_lyrics.Doc != null || _lyrics.Message != _empty.Text)) { CancelLyrics(); _lyrics.ShowMessage(_empty.Text); }
         if (!HasSession && OtherAudio.Mixer && !_mixerScroll.IsHitTestVisible) { _autoMixer = true; Show(_mixerScroll); }
-        else if (HasSession && _autoMixer) { _autoMixer = false; Show(_lyrics); }
+        else if (HasSession && _autoMixer || !HasSession && !OtherAudio.Mixer && !_lyrics.IsHitTestVisible) { _autoMixer = false; Show(_lyrics); }
+        _lyricTools.Visibility = HasSession && _lyricsTab.Tag is true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void Hook(GlobalSystemMediaTransportControlsSession? s)
@@ -1013,13 +1063,21 @@ public sealed class RemoteView : Grid
             var session = Pick();
             _session = session;
             Hook(_poll.IsEnabled ? session : null);
-            if (session == null) { _for = null; SyncAudio(false); Announce(); return; }
+            if (session == null) { _for = null; _playing = false; SyncAudio(false); Announce(); return; }
             var info = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
-            (_position, _playing, _rate) = Position(session, Now, ref _updated);
+            var est = Now;
+            var wasPlaying = _playing;
+            var (p, nowPlaying, rate) = Position(session, est, ref _updated);
+            var err = p - est;
+            (_position, _playing, _rate) = wasPlaying && nowPlaying && Math.Abs(err) < 1 ? (est + err * 0.2, true, rate) : (p, nowPlaying, rate);
             _play.IsChecked = _playing;
-            _shuffle.IsChecked = info.IsShuffleActive == true;
-            _repeat.IsChecked = info.AutoRepeatMode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
+            if (Environment.TickCount64 - _ctlAt > 1500)
+            {
+                _shuffle.IsChecked = info.IsShuffleActive == true;
+                _repeat.IsChecked = info.AutoRepeatMode is Windows.Media.MediaPlaybackAutoRepeatMode.List or Windows.Media.MediaPlaybackAutoRepeatMode.Track;
+                _repeat.Tag = info.AutoRepeatMode == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "repeat-once" : "repeat";
+            }
             _shuffle.IsEnabled = info.Controls.IsShuffleEnabled;
             _repeat.IsEnabled = info.Controls.IsRepeatEnabled;
             _length0 = (timeline.EndTime - timeline.StartTime).TotalSeconds;
@@ -1049,6 +1107,7 @@ public sealed class RemoteView : Grid
         _scene.SetCover(bmp);
         _viz.Tint = bmp != null ? SceneView.Palette(bmp, (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange).Item1 : null;
         _lyrics.SetCover(bmp);
+        ApplyBg();
     }
 
     async Task LateArt(GlobalSystemMediaTransportControlsSession session, string key)
@@ -1064,13 +1123,13 @@ public sealed class RemoteView : Grid
         {
             _title.Text = props.Title;
             _artist.Text = props.Artist;
+            _lyrics.ShowMessage(L.T("Looking for lyrics…"));
             var art = await LyricsOnlyWindow.Thumbnail(props);
             if (_for != key) return;
             SetArt(art);
             _ = LateArt(session, key);
             if (_queueScroll.Visibility == Visibility.Visible || session.SourceAppUserModelId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) await LoadQueue();
-            if (_for != key) return;
-            _lyrics.ShowMessage(L.T("Looking for lyrics…"));
+            if (_for != key || _lyricsCts != cts) return;
             _lyrics.SetCover(art as System.Windows.Media.Imaging.BitmapSource); // "From the cover": this song's cover
             var tags = _spotifyId != null ? "spotify:track:" + _spotifyId : "";
             var length = await LyricsOnlyWindow.Duration(session, () => _for != key);
@@ -1079,7 +1138,11 @@ public sealed class RemoteView : Grid
             var result = await Lyrics.FindDetailedAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
                 early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }), fresh);
             if (_for != key || _lyricsCts != cts) return;
-            if (result.Document is { } doc) { if (!ReferenceEquals(_lyrics.Doc, doc)) _lyrics.Show(doc); }
+            if (result.Document is { } doc)
+            {
+                if (!ReferenceEquals(_lyrics.Doc, doc)) _lyrics.Show(doc);
+                if (fresh) Lyrics.Share("remote://" + key, doc);
+            }
             else
             {
                 _lyrics.ShowMessage(Lyrics.Missing(result.ServiceFailed, false));
@@ -1121,7 +1184,8 @@ public sealed class RemoteView : Grid
             row.Children.Add(text);
             row.MouseLeftButtonUp += async (_, _) =>
             {
-                if (!await SpotifyApi.SkipAsync(skip)) QueueNote(L.T("Spotify allows skipping ahead with Premium only."), keep: true);
+                if (await SpotifyApi.SkipAsync(skip) is var status && status != HttpStatusCode.OK)
+                    QueueNote(L.T(status == HttpStatusCode.Forbidden ? "Spotify allows skipping ahead with Premium only." : "Spotify didn't skip. Check your connection and sign-in, then try again."), keep: true);
             };
             _queue.Children.Add(row);
         }
@@ -1131,6 +1195,7 @@ public sealed class RemoteView : Grid
     void QueueNote(string text, bool signIn = false, bool keep = false)
     {
         if (!keep) _queue.Children.Clear();
+        else if (_queue.Children.Count > 0 && _queue.Children[0] is TextBlock) _queue.Children.RemoveAt(0);
         _queue.Children.Insert(0, new TextBlock { Text = text, FontSize = 14, Foreground = R("FgA3"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
         if (!signIn) return;
         var b = new Button { Content = L.T("Sign in to Spotify"), Style = (Style)Application.Current.FindResource("PrimaryButton"), Height = 36, Padding = new Thickness(18, 0, 18, 0), HorizontalAlignment = HorizontalAlignment.Left };

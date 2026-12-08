@@ -3,6 +3,32 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.11
+
+<!-- ru -->
+- Новая панель «Визуализация…»: настоящие кадры каждого стиля, большое превью, выбор обложки и «Тонкая настройка».
+- Стиль Siri переименован в «Сфера».
+- Звук другого плеера: «Обложка внутри» работает, «Визуализация…» открывает панель.
+- Текст без синхронизации прокручивается сам и доходит до конца вместе с песней.
+- Исправлен чёрный экран визуализации при нечётной ширине окна.
+- Spicy Lyrics: можно указать свой ключ и проверить его (Настройки → Текст песни); синхронизация сообщества больше не заменяется более простой.
+- Исправлены переключатели и меню, которые показывали не то состояние.
+- Внешние субтитры не дублируются в меню второй дорожки; значок выхода из полного экрана.
+- Запись останавливается при смене трека или Стоп; занятая горячая клавиша снимается со старого действия; «Сбросить всё» не трогает горячие клавиши, Last.fm и первое знакомство.
+- Убраны неработающие настройки: режим разработчика, скрытые файлы, источник обложек, свои пропорции и обрезка.
+
+<!-- en -->
+- New "Visualization…" panel: a real frame of every style, a large preview, the cover choice and "Fine tuning".
+- The Siri style is renamed to "Sphere".
+- Other players: "cover inside" works, and "Visualization…" opens the panel.
+- Unsynced lyrics scroll by themselves and reach the end with the song.
+- Fixed a black visualizer at odd window widths.
+- Spicy Lyrics: use your own key and check it (Settings → Lyrics); community sync is no longer replaced by a plainer one.
+- Fixed switches and menus that showed the wrong state.
+- External subtitles no longer appear twice in the second-track menu; new icon for leaving fullscreen.
+- Recording stops on a track change or Stop; a taken hotkey is removed from its old action; "Reset all" keeps hotkeys, Last.fm and onboarding.
+- Removed settings that did nothing: developer mode, hidden files, art source, custom aspect and crop.
+
 ## 2.3.10
 
 <!-- ru -->

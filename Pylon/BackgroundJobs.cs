@@ -14,6 +14,7 @@ public sealed class BackgroundJob
     /// <summary>Speed and time left while it runs, for the tasks window.</summary>
     public Meter Meter { get; private set; } = new();
     public JobState State { get; private set; }
+    public bool Retryable { get; init; } = true;
     public Task Completion { get; private set; } = Task.CompletedTask;
 
     internal BackgroundJob(string name, Func<BackgroundJob, CancellationToken, Task<string?>> work) => (Name, _work) = (name, work);
@@ -81,9 +82,9 @@ public static class BackgroundJobs
             }
         Changed?.Invoke();
     }
-    public static BackgroundJob Start(string name, Func<BackgroundJob, CancellationToken, Task<string?>> work)
+    public static BackgroundJob Start(string name, Func<BackgroundJob, CancellationToken, Task<string?>> work, bool retryable = true)
     {
-        var job = new BackgroundJob(name, work);
+        var job = new BackgroundJob(name, work) { Retryable = retryable };
         lock (Jobs) Jobs.Add(job);
         job.Start();
         return job;

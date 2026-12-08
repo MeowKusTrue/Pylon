@@ -76,7 +76,8 @@ public partial class DialogWindow
             layout.Children.Add(coverBox);
             var dlg = new DialogWindow(owner, "Edit tags", Stack(Section(Path.GetFileName(path), "Saved into the file itself, so other players and phones see the same."), layout, Spacer(16))) { Width = 720 };
             dlg.SaveBtn.Content = L.T("Save");
-            if (!dlg.Run(() => true)) return false;
+            static bool Numeric(TextBox b) => string.IsNullOrWhiteSpace(b.Text) || uint.TryParse(b.Text.Trim(), out _);
+            if (!dlg.Run(() => Numeric(year) && Numeric(track), year, track)) return false;
 
             static string[] Many(string s) => [.. s.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
             t.Title = title.Text.Trim();

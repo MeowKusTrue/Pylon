@@ -84,7 +84,7 @@ public static class Hotkeys
         new("settings", "App", "Settings", "Ctrl+P", w => w.OpenSettings()),
         new("effects", "App", "Effects and filters", "Ctrl+E", w => w.ToggleEffects()),
         new("about", "App", "About Pylon", "Shift+F1", w => w.ShowAbout()),
-        new("quit", "App", "Quit", "Ctrl+Q", w => w.Close()),
+        new("quit", "App", "Quit", "Ctrl+Q", w => w.Quit()),
     ];
 
     /// <summary>
@@ -114,7 +114,7 @@ public static class Hotkeys
     public static string Base(string id) =>
         Layouts.GetValueOrDefault(Settings.Str("controls.defaults"))?.GetValueOrDefault(id) ?? Actions.First(a => a.Id == id).Default;
 
-    public static string Gesture(string id) => Settings.Str("hotkey." + id) is { Length: > 0 } g ? g : Base(id);
+    public static string Gesture(string id) => Settings.Str("hotkey." + id) is { Length: > 0 } g ? g == "none" ? "" : g : Base(id);
     public static string GlobalGesture(string id) => Settings.Str("ghotkey." + id);
 
     public static void ResetAll()

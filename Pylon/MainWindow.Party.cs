@@ -74,7 +74,7 @@ public partial class MainWindow
 
     object[] PartyMenu() => _hosting
         ? [
-            Item("Copy invite link", "copy", null, () => { Clipboard.SetText(_relay?.RoomUrl ?? _remote?.Url ?? ""); Osd(L.T("Invite link copied"), 2); }),
+            Item("Copy invite link", "copy", null, () => { CopyText(_relay?.RoomUrl ?? _remote?.Url ?? ""); Osd(L.T("Invite link copied"), 2); }),
             Item("Show invite", "broadcast", null, HostParty),
             new Separator(),
             Item("Stop watch together", "stop", null, StopHosting),
@@ -89,6 +89,7 @@ public partial class MainWindow
         if (_cast == null)
         {
             _cast = new CastServer { Title = _title };
+            _castByHost = true;
             if (_index >= 0) PlayAt(_index, startAt: _mp.Time, autoplay: _mp.IsPlaying); // reopen with the stream branch
         }
         if (Settings.Str("party.relay").Trim() is { Length: > 0 } server)
@@ -104,7 +105,7 @@ public partial class MainWindow
         _relay = null;
         _discordSig = null;
         _pausedBy = null;
-        StopStreaming();
+        if (_castByHost) StopStreaming();
         if (!_phoneRemote) { _remote?.Dispose(); _remote = null; } // the phone remote may still use the same server
         UpdatePartyPill();
         Osd(L.T("Watch together stopped"), 2);
@@ -117,11 +118,16 @@ public partial class MainWindow
         RemoteCommand(p[0], int.TryParse(p.ElementAtOrDefault(1), out var v) ? v : 0, p.ElementAtOrDefault(2) is { Length: > 0 } who ? who : null);
     }
 
+    int _partyFails;
+
     void JoinParty(string url)
     {
+        url = url.Trim().EndsWith('/') ? url.Trim() : url.Trim() + "/";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")) { Osd(L.T("That isn't a watch party address"), 4); return; }
         if (_hosting) StopHosting();
         _partyTimer?.Stop();
-        _party = url.Trim().EndsWith('/') ? url.Trim() : url.Trim() + "/";
+        _party = url;
+        _partyFails = 0;
         _partyHttp ??= new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) }; // one per app: every join made a new one
         (_partyMissing, _seenNote, _waiting) = (null, -1, false);
         _partyTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(800), DispatcherPriority.Background, async (_, _) => await FollowParty(), Dispatcher);
@@ -252,6 +258,7 @@ public partial class MainWindow
             var sent = Environment.TickCount64;
             using var doc = System.Text.Json.JsonDocument.Parse(await _partyHttp.GetStringAsync(_party + "api/state"));
             var host = doc.RootElement;
+            _partyFails = 0;
             var playing = host.TryGetProperty("playing", out var pl) && pl.GetBoolean();
             ShowPartyNews(host, playing);
             var file = host.TryGetProperty("file", out var f) ? f.GetString() : null;
@@ -284,7 +291,7 @@ public partial class MainWindow
             if (playing != _mp.IsPlaying) _mp.SetPause(!playing);
             if (Math.Abs(_mp.Time - time) > 1500 && _mp.IsSeekable) _mp.Time = time;
         }
-        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException) { if (++_partyFails == 5) Osd(L.T("The watch party didn't answer"), 5); }
         finally { _partyBusy = false; }
     }
 
@@ -354,12 +361,16 @@ public partial class MainWindow
             _cast = new CastServer { Title = _title };
             PlayAt(_index, startAt: _mp.Time, autoplay: true); // reopen with the stream branch
         }
-        if (!DialogWindow.Cast(this, _cast)) return;
-        StopStreaming();
+        var stop = DialogWindow.Cast(this, _cast);
+        if (_hosting) _castByHost |= stop;
+        else if (stop) StopStreaming();
     }
+
+    bool _castByHost;
 
     void StopStreaming()
     {
+        _castByHost = false;
         if (_cast == null) return;
         _cast.Dispose();
         _cast = null;

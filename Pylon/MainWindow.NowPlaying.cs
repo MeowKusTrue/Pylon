@@ -43,14 +43,14 @@ public partial class MainWindow
         return grid;
     }
 
-    /// <summary>"Lyrics offset  +0.25 s   [−0.5] [0] [+0.5]": the row's buttons close the menu and nudge the song's lyrics.</summary>
+    /// <summary>"Lyrics offset  +0.25 s   [−0.25] [0] [+0.25]": the row's buttons close the menu and nudge the song's lyrics.</summary>
     UIElement OffsetRow(string? key)
     {
         var offset = key != null ? Library.Data.LyricOffsets.GetValueOrDefault(key) : 0;
         var row = new DockPanel { Width = 300, Height = 36, Margin = new Thickness(8, 0, 8, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(buttons, Dock.Right);
-        foreach (var (text, by) in new[] { ("−0.5", -0.5), ("0", 0.0), ("+0.5", 0.5) })
+        foreach (var (text, by) in new[] { ("−0.25", -0.25), ("0", 0.0), ("+0.25", 0.25) })
         {
             var b = MenuButton(new TextBlock { Text = text, FontSize = 12, MinWidth = 26, TextAlignment = TextAlignment.Center }, L.F("Lyrics timing {0} s", text), () => NudgeLyrics(by, key), key != null, 3);
             b.Margin = new Thickness(2, 0, 0, 0);
@@ -102,7 +102,7 @@ public partial class MainWindow
         var title = string.IsNullOrWhiteSpace(_track.Title) ? Library.TitleOf(path) : _track.Title;
         var tiles = new List<(string, string, string, Action)>();
         if (_isAudio) tiles.Add(("bookmark", "Like", "Add to Liked songs", LikeSong));
-        tiles.Add(("skip-forward", "Next", "Play next", () => PlayNext([path])));
+        tiles.Add(("skip-forward", "Next", "Next", NextInQueue));
         tiles.Add(("list-plus", "Playlist", "Add to playlist", () => ShowAtMouse(PlaylistTargets(path))));
         tiles.Add(("copy", "Copy", "Copy title", () => CopyText(string.IsNullOrWhiteSpace(_track.Artist) ? title : $"{_track.Artist} — {title}")));
         if (local) tiles.Add(("folder-open", "Folder", "Show in Explorer", () => Process.Start("explorer.exe", $"/select,\"{path}\"")));
@@ -127,10 +127,10 @@ public partial class MainWindow
             items.Add(Item("Show lyrics", "microphone-stage", null, () => Settings.Set("ui.lyrics", !Settings.Bool("ui.lyrics")), check: Settings.Bool("ui.lyrics")));
             items.Add(MenuHost(OffsetRow(path), host));
             items.Add(Item("Find other lyrics…", null, null, FindLyrics));
-            items.Add(Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center, ArtImage.Source as System.Windows.Media.Imaging.BitmapSource, _mp.IsPlaying)));
+            items.Add(Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center)));
             items.Add(new Separator());
         }
-        if (local) items.Add(Item("Edit tags…", "tag", null, () => EditTags(path)));
+        if (local && LibraryPanel.CanEditTags(path)) items.Add(Item("Edit tags…", "tag", null, () => EditTags(path)));
         if (local) items.Add(Item("Convert…", "arrows-left-right-duotone", KeyOf("convert"), OpenConverter));
         if (queueIndex >= 0)
         {
@@ -174,24 +174,13 @@ public partial class MainWindow
         tiles.Add(("microphone-stage", "Lyrics", "Lyrics only", OpenLyricsWindow));
         var items = new List<object>
         {
-            MenuHost(NowCard(r.CoverImage, title, $"{artist} · {r.AppText}"), host),
+            MenuHost(NowCard(r.CoverImage, title, string.Join(" · ", new[] { artist, r.AppText }.Where(s => !string.IsNullOrWhiteSpace(s)))), host),
             MenuHost(NowTiles([.. tiles]), host),
             MenuHost(OffsetRow(r.LyricsKey), host),
             Item("Find other lyrics…", null, null, r.FindOtherLyrics),
             Item("Reload lyrics", "arrow-clockwise", null, r.ReloadLyrics),
             new Separator(),
-            Item("Visualizer", "waveform", null, () =>
-            {
-                var style = Settings.Str("ui.spectrumstyle");
-                if (style != "Off") Settings.Set("ui.spectrumstyle.last", style);
-                if (Spectrum.On) Settings.Set("ui.spectrumstyle", "Off");
-                else
-                {
-                    if (Settings.Str("ui.spectrum") == "Off") Settings.Set("ui.spectrum", "Music");
-                    Settings.Set("ui.spectrumstyle", style != "Off" ? style : Settings.Str("ui.spectrumstyle.last") is { Length: > 0 } last ? last : "Bars");
-                }
-                r.RefreshAudio();
-            }, check: Spectrum.On),
+            Item("Visualization…", "waveform", null, () => VizPanel.Show(this, System.Windows.Controls.Primitives.PlacementMode.Center)),
         };
         if (r.LineAtMouse is { } line) items.Insert(3, Item("Copy line", "copy", null, () => CopyText(line)));
         if (r.VolumePercent is { } volume) items.Add(Item(L.F("Volume {0}%", volume), "speaker-high", null, () => { }, enabled: false));

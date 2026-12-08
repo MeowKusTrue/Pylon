@@ -11,6 +11,31 @@ public partial class MainWindow
         ApplyLayout(); LyricsPane.Restyle();
         Refresh();
     }
+    void ApplyKeyTips()
+    {
+        static void Hint(System.Windows.FrameworkElement b, string tip)
+        {
+            b.ToolTip = tip;
+            System.Windows.Automation.AutomationProperties.SetName(b, tip);
+        }
+        Hint(SidebarBtn, Tip("Library", "library"));
+        Hint(FullBtn, Tip(_fullscreen ? "Exit fullscreen" : "Fullscreen", "fullscreen"));
+        Hint(TitleFullBtn, Tip(_fullscreen ? "Exit fullscreen" : "Fullscreen", "fullscreen"));
+        Hint(MaxBtn, L.T(WindowState == System.Windows.WindowState.Maximized ? "Restore down" : "Maximize"));
+        Hint(PrevBtn, Tip("Previous", "prev"));
+        Hint(MiniPrev, Tip("Previous", "prev"));
+        Hint(NextBtn, Tip("Next", "next"));
+        Hint(MiniNext, Tip("Next", "next"));
+        Hint(StopBtn, Tip("Stop", "stop"));
+        Hint(FrameBtn, Tip("Next frame", "frame"));
+        Hint(SnapBtn, Tip("Take a snapshot", "snapshot"));
+        Hint(RecordBtn, Tip("Record", "record"));
+        Hint(AbBtn, Tip("A-B loop", "abloop"));
+        Hint(MuteBtn, Tip("Mute", "mute"));
+        Hint(MiniMute, Tip("Mute", "mute"));
+        Hint(MiniBtn, Tip("Miniplayer", "miniplayer"));
+    }
+
     double _fileAudioDelay, _fileSubtitleDelay;
     bool _restoringPreferences;
     TrackCandidate[] TrackCandidates(bool audio) => (audio ? _mp.AudioTrackDescription : _mp.SpuDescription).Where(t => t.Id >= 0).Select(t =>

@@ -33,8 +33,11 @@ public partial class MainWindow
         {
             var lists = await Task.Run(() => picker.FileNames.Select(f => new Playlist { Name = Path.GetFileNameWithoutExtension(f), Items = PlaylistFiles.Read(f) }).ToArray());
             var missing = await Task.Run(() => lists.Sum(l => l.Items.Count(p => !p.Contains("://") && !File.Exists(p))));
-            foreach (var list in lists) if (list.Items.Count > 0) Library.Data.Playlists.Add(list);
-            Library.Touch(); ToggleSidebar(LibraryPanel.Section.Playlists);
+            var added = lists.Where(l => l.Items.Count > 0).ToArray();
+            if (added.Length == 0) { Osd(L.T("Nothing to import: the playlists are empty.")); return; }
+            Library.Data.Playlists.AddRange(added);
+            Library.Touch();
+            if (!Motion.IsShown(Sidebar) || Sidebar.Current != LibraryPanel.Section.Playlists) ToggleSidebar(LibraryPanel.Section.Playlists);
             Osd(L.F("Playlists imported. Missing files: {0}", missing), 6);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException)
@@ -63,8 +66,9 @@ public partial class MainWindow
         {
             map = await Task.Run(() => LibraryRelocation.Find(paths, oldRoot, folder.FolderName, cancel), cancel);
             return null;
-        });
+        }, retryable: false);
         await job.Completion;
+        if (job.State == JobState.Cancelled) { Osd(L.T("Cancelled")); return; }
         if (job.State != JobState.Completed || map == null) { Osd(L.T("Couldn't scan the new folder.")); return; }
         if (map.Count == 0) { Osd(L.T("No moved files found. Nothing was changed.")); return; }
         if (!DialogWindow.ConfirmRelocation(this, map)) return;
@@ -77,6 +81,7 @@ public partial class MainWindow
             Library.ReplaceData(replacement);
             for (var i = 0; i < _queue.Count; i++) _queue[i] = map.GetValueOrDefault(_queue[i]) ?? _queue[i];
             _queueHistory.Clear(); SaveQueueSession(); Library.Save();
+            Sidebar.Render();
             Osd(L.F("Relinked files: {0}", map.Count));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { MessageBox.Show(this, e.Message, L.T("Find moved files")); }

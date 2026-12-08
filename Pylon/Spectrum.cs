@@ -113,7 +113,7 @@ public class Spectrum : FrameworkElement
     public static string Style => Settings.Str("ui.spectrumstyle");
 
     /// <summary>The visualizer is on: one setting, shared by Settings and the right-click menu (1.9 and older also had ui.spectrum).</summary>
-    public static bool On => Style != "Off" && Settings.Str("ui.spectrum") != "Off";
+    public static bool On => Style != "Off";
 
     protected override void OnRender(DrawingContext dc)
     {

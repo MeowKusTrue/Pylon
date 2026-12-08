@@ -527,7 +527,9 @@ public sealed class LyricsOnlyWindow : Window
         };
         Settings.Changed += OnSetting;
         _main.LyricsPane.Shown += OnOwnLyrics;
+        Lyrics.Shared += OnShared;
         _lyrics.Clock = () => _own ? _main.LyricsClock() : Now + Offset;
+        _lyrics.Length = () => _own ? _main.LengthMs / 1000.0 : _dur;
         PreviewKeyDown += (_, e) =>
         {
             var a = Hotkeys.Match(Hotkeys.FromEvent(e));
@@ -541,8 +543,8 @@ public sealed class LyricsOnlyWindow : Window
         MouseRightButtonUp += (_, e) => { e.Handled = true; _ = ShowMenu(); };
         _lyrics.Seek += s =>
         {
-            if (_own) { _main.SeekLyrics(s); return; }
-            s -= Offset;
+            if (_own) { _main.SeekLine(s); return; }
+            s = Math.Max(0, s - Offset);
             (_position, _at) = (s, DateTime.UtcNow);
             _ = _session?.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(s).Ticks);
         };
@@ -559,6 +561,7 @@ public sealed class LyricsOnlyWindow : Window
             _poll.Stop(); _hover.Stop(); _sample.Stop(); Hook(null); owner.Closed -= close; CancelLyrics();
             Settings.Changed -= OnSetting;
             _main.LyricsPane.Shown -= OnOwnLyrics;
+            Lyrics.Shared -= OnShared;
             _viz.Detach();
             _blobs.Detach();
             if (_tapped) AudioTap.Release(this);
@@ -806,13 +809,13 @@ public sealed class LyricsOnlyWindow : Window
     {
         var on = Settings.Bool("lyricswin.viz") && !minimized && IsVisible;
         if (on) SyncAudio();
-        var tap = on && (_own || _pid != 0);
-        var play = _own ? _main.PlaysNow : _playing;
+        var pid = _own ? 0u : _pid;
+        var tap = on && (_own || pid != 0) && (_own ? _main.PlaysNow : _playing) && (_main.VizPid ?? pid) == pid;
         _viz.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         _viz.ForceStyle = SceneView.On ? null : "Bio";
-        _viz.Active = tap && play;
-        _viz.Idle = on && !(tap && play);
-        if (tap) { AudioTap.Claim(this, _own ? 0u : _pid); _tapped = true; }
+        _viz.Active = tap;
+        _viz.Idle = on && !tap;
+        if (tap) { AudioTap.Claim(this, pid); _tapped = true; }
         else if (_tapped) { AudioTap.Release(this); _tapped = false; }
     }
 
@@ -1084,8 +1087,14 @@ public sealed class LyricsOnlyWindow : Window
             Flat(L.T("Show lyrics later"), () => Nudge(-0.25));
             reset = Flat("", () => Nudge(0));
             ShowOffset();
-            if (_own && nudgeKey == _main.CurrentPath && _main.IntroGap is var gap and > 0)
-                Flat(L.F("Lyrics Later by {0} s (the recording's intro)", gap.ToString("0.0")), () => { var by = -gap - Library.Data.LyricOffsets.GetValueOrDefault(nudgeKey); if (by != 0) Nudge(by); });
+            if (_own && nudgeKey == _main.CurrentPath && _main.IntroGap is var gap && gap != 0)
+                Flat(MainWindow.GapLabel(gap), () => { var by = -gap - Library.Data.LyricOffsets.GetValueOrDefault(nudgeKey); if (by != 0) Nudge(by); });
+            if (!_own || _main.LyricsAudio)
+            {
+                Flat(L.T("Find other lyrics…"), () => { popup.IsOpen = false; if (_own) _main.FindLyricsIn(this); else FindRemoteLyrics(); });
+                Flat(L.T("Reload lyrics"), () => { popup.IsOpen = false; if (_own) _main.ReloadOwnLyrics(); else RetryRemote(); });
+                if (_own && !nudgeKey.Contains("://")) Flat(L.T("Open lyrics file…"), () => { popup.IsOpen = false; _main.OpenLyricsFileIn(this); });
+            }
         }
 
         Head("Lyrics source");
@@ -1147,7 +1156,15 @@ public sealed class LyricsOnlyWindow : Window
     {
         var state = _main.LyricsStateNow;
         var retry = state is string m && m == _main.LyricsPane.Message ? _main.LyricsPane.RetryAction : null;
+        if (retry == (Action)_main.FindLyrics) retry = () => _main.FindLyricsIn(this);
         ShowLyrics(state, retry, () => _main.FindLyricsIn(this));
+    }
+
+    void OnShared(string path, LyricsDoc doc)
+    {
+        if (_own || path != _key) return;
+        CancelLyrics();
+        ShowLyrics(doc);
     }
 
     async void RetryRemote()
@@ -1170,9 +1187,9 @@ public sealed class LyricsOnlyWindow : Window
         ShowLyrics(L.T("Looking for lyrics…"));
         try
         {
-            var result = await Lyrics.SearchDetailedAsync(title, artist, null, _dur, qa, qt, cts.Token);
+            var result = await Lyrics.SearchDetailedAsync(title, artist, null, _dur, qa, qt, cts.Token, "remote://" + key);
             if (_for != key || _lyricsCts != cts) return;
-            if (result.Document is { } doc) ShowLyrics(doc);
+            if (result.Document is { } doc) { ShowLyrics(doc); Lyrics.Share("remote://" + key, doc); }
             else ShowLyrics(result.ServiceFailed ? L.T("Lyrics services could not be reached. Check your connection and try again.") : L.F("Nothing found for “{0}”.", q), FindRemoteLyrics, FindRemoteLyrics);
         }
         catch (OperationCanceledException) { }
@@ -1192,7 +1209,11 @@ public sealed class LyricsOnlyWindow : Window
             var result = await Lyrics.FindDetailedAsync(_key!, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
                 early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) ShowLyrics(early); }), fresh);
             if (_for != key || _lyricsCts != cts) return;
-            if (result.Document is { } doc) { if (!ReferenceEquals(_shown, doc)) ShowLyrics(doc); }
+            if (result.Document is { } doc)
+            {
+                if (!ReferenceEquals(_shown, doc)) ShowLyrics(doc);
+                if (fresh) Lyrics.Share("remote://" + key, doc);
+            }
             else ShowLyrics(Lyrics.Missing(result.ServiceFailed, false), RetryRemote, FindRemoteLyrics);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException) { }

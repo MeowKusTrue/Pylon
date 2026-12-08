@@ -47,7 +47,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     public static readonly Dictionary<string, (float Scale, float Thresh, float Bloom, float Exposure, bool CoverInside)> Looks = new()
     {
         ["Plasma"] = (0.5f, 0.8f, 0.3f, 1, true),
-        ["Siri"] = (1, 1, 0.35f, 1, true),
+        ["Sphere"] = (1, 1, 0.35f, 1, true),
         ["Cloud"] = (1, 1, 0.3f, 1, true),
         ["Vibe"] = (0.5f, 0.45f, 0.5f, 1.05f, false),
         ["Rays"] = (0.75f, 0.55f, 0.55f, 1, false),
@@ -317,7 +317,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         _sc.Res = new(_sw, _sh);
         _sc.Time = (float)(f.Time % 3600);
         _sc.Flow = (float)f.Flow;
-        _sc.Orb = orb * s;
+        _sc.Orb = new(MathF.Round(orb.X * s), MathF.Round(orb.Y * s), orb.Z * s);
         _sc.CoverOn = _artOn && f.Cover != null && ArtHidden?.Invoke() != false ? 1 : 0;
         _sc.Gain = (float)f.Gain;
         _sc.Bands = V(f.Bass, f.Mid, f.High, f.Level);

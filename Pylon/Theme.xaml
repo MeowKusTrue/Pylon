@@ -164,7 +164,7 @@
                                 <TextBlock x:Name="gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{DynamicResource FgA3}"
                                            Margin="24,0,0,0" VerticalAlignment="Center"/>
                                 <Path x:Name="check" Grid.Column="2" Data="M5,12 L10,17 L19,7" Stroke="{DynamicResource Accent}" StrokeThickness="1.5"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="24" Height="24" Visibility="Collapsed" VerticalAlignment="Center"/>
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="24" Height="24" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 <local:Icon x:Name="arrow" Grid.Column="2" Glyph="caret-right" Width="20" Height="20" Visibility="Collapsed" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
@@ -189,6 +189,7 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="gesture" Property="Margin" Value="24,0,32,0"/>
                             <Setter Property="Foreground" Value="{DynamicResource FgA1}"/>
                         </Trigger>
                         <Trigger Property="HasItems" Value="True">

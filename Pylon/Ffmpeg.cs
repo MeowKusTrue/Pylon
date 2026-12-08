@@ -382,7 +382,22 @@ public static class Ffmpeg
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         }
     }
-    static readonly Lazy<LibVLC> ProbeVlc = new(() => new LibVLC("--quiet", "--no-video", "--no-audio"));
+    static readonly Lazy<LibVLC> ProbeVlc = new(() => new LibVLC("--quiet", "--no-video", "--no-audio", "--no-sub-autodetect-file"));
+
+    static readonly Dictionary<string, int> SubCounts = new(StringComparer.OrdinalIgnoreCase);
+
+    public static int SubtitleStreams(string path)
+    {
+        if (SubCounts.TryGetValue(path, out var known)) return known;
+        var media = new Media(ProbeVlc.Value, path, FromType.FromPath);
+        try
+        {
+            var parse = media.Parse(MediaParseOptions.ParseLocal);
+            if (!parse.Wait(1000) || parse.Result != MediaParsedStatus.Done) return int.MaxValue;
+            return SubCounts[path] = media.Tracks.Count(t => t.TrackType == TrackType.Text);
+        }
+        finally { Library.DisposeLater(media); }
+    }
 
     /// <summary>Length in ms, read by libVLC (no ffprobe needed).</summary>
     public static long Duration(string path)

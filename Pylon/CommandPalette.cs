@@ -10,7 +10,7 @@ public partial class DialogWindow
     {
         var search = Input("Search actions or settings");
         var list = new ListBox { Height = 350, Background = R("BgB2"), Foreground = R("FgA1"), BorderThickness = new Thickness(0) };
-        var actions = Hotkeys.Actions.Where(a => a.Id != "commands").Select(a => (Label: L.T(a.Name), Detail: Hotkeys.Gesture(a.Id), Run: (Action)(() => a.Run(owner))))
+        var actions = Hotkeys.Actions.Where(a => a.Id != "commands").Select(a => (Label: L.T(a.Name), Detail: Hotkeys.Display(Hotkeys.Gesture(a.Id)), Run: (Action)(() => a.Run(owner))))
             .Concat(Settings.Categories.SelectMany(c => c.Sections.Concat(c.Advanced).SelectMany(s => s.Opts)
                 .Where(o => o.Unavailable == null && o.Label.Length > 0).Select(o => (Label: L.T(o.Label), Detail: L.T(c.Name),
                     Run: (Action)(() => owner.FindSetting(c.Name, L.T(o.Label))))))).ToArray();

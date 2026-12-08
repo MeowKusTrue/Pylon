@@ -64,7 +64,7 @@ public partial class LibraryPanel : UserControl
     public enum Section { Home, Videos, Music, Network, Playlists, History, Queue }
 
     record Crumb(string Title, Func<Page>? Go);
-    record Page(Section Section, Crumb[] Crumbs, Func<List<Row>> Build, string? Folder = null, Func<IEnumerable<object>>? More = null);
+    record Page(Section Section, Crumb[] Crumbs, Func<List<Row>> Build, string? Folder = null, Func<IEnumerable<object>>? More = null, bool Sortable = false, Playlist? List = null);
 
     // regular glyph, filled glyph when active (spelled out so tools/sync-icons.py finds both)
     static readonly (Section Section, string Glyph, string Active, string Tip)[] RailItems =
@@ -95,7 +95,7 @@ public partial class LibraryPanel : UserControl
         add.Click += (_, _) => Player.ShowOpenMenu(add);
         Rail.Children.Add(add);
         RenderPins();
-        Library.Changed += () => { _groupVersion++; _groups.Clear(); _groupLoading.Clear(); if (!Library.Data.Pinned.SequenceEqual(_pinsShown)) RenderPins(); if (IsVisible) Render(); };
+        Library.Changed += () => { _groupVersion++; _groupLoading.Clear();if (!Library.Data.Pinned.SequenceEqual(_pinsShown)) RenderPins(); if (IsVisible) Render(); };
         Library.FoldersScanned += () => Dispatcher.BeginInvoke(() => { if (IsVisible && _pos >= 0 && _nav[_pos].Folder != null) Render(); });
         IsVisibleChanged += (_, _) => { if (IsVisible) { RenderPins(); Render(); } }; // the library may load after this panel is built
     }
@@ -131,9 +131,13 @@ public partial class LibraryPanel : UserControl
             var index = k;
             b.MouseRightButtonUp += (_, e) =>
             {
+                var up = Item("Move up", "arrow-up", () => SwapPins(dir, pins[index - 1]));
+                var down = Item("Move down", "arrow-down", () => SwapPins(dir, pins[index + 1]));
+                up.IsEnabled = index > 0;
+                down.IsEnabled = index < pins.Count - 1;
                 ShowMenu(b, [Item("Open", "folder-open", () => ShowFolder(dir)), Item("Play all", "play", () => PlayFolder(dir)),
                              Item("Show in Explorer", "arrow-square-out", () => Reveal(dir)), new Separator(),
-                             Item("Move up", "arrow-up", () => MovePin(index, -1)), Item("Move down", "arrow-down", () => MovePin(index, +1)), PinItem(dir)], PlacementMode.Right);
+                             up, down, PinItem(dir)], PlacementMode.Right);
                 e.Handled = true;
             };
             Rail.Children.Insert(at++, b);
@@ -150,11 +154,12 @@ public partial class LibraryPanel : UserControl
         return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
 
-    static void MovePin(int index, int by)
+    static void SwapPins(string a, string b)
     {
         var pins = Library.Data.Pinned;
-        if (index + by < 0 || index + by >= pins.Count) return;
-        (pins[index], pins[index + by]) = (pins[index + by], pins[index]);
+        int i = pins.IndexOf(a), j = pins.IndexOf(b);
+        if (i < 0 || j < 0) return;
+        (pins[i], pins[j]) = (b, a);
         Library.Touch();
     }
 
@@ -186,8 +191,8 @@ public partial class LibraryPanel : UserControl
     public void ShowFolder(string dir)
     {
         var root = Library.Data.VideoFolders.Concat(Library.Data.MusicFolders)
-            .FirstOrDefault(r => dir.StartsWith(r, StringComparison.OrdinalIgnoreCase)) ?? dir;
-        var isMusic = Library.Data.MusicFolders.Contains(root);
+            .FirstOrDefault(r => (dir.TrimEnd('\\') + '\\').StartsWith(r.TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase)) ?? dir;
+        var isMusic = Library.Data.MusicFolders.Contains(root, StringComparer.OrdinalIgnoreCase);
         Navigate(Folder(dir, root, isMusic ? Section.Music : Section.Videos));
     }
 
@@ -201,10 +206,13 @@ public partial class LibraryPanel : UserControl
         CloseSearch();
         Render();
         Slide(1);
+        Navigated?.Invoke();
     }
 
-    void Back_Click(object sender, RoutedEventArgs e) { if (_pos > 0) { _pos--; Render(); Slide(-1); } }
-    void Forward_Click(object sender, RoutedEventArgs e) { if (_pos < _nav.Count - 1) { _pos++; Render(); Slide(1); } }
+    public event Action? Navigated;
+
+    void Back_Click(object sender, RoutedEventArgs e) { if (_pos > 0) { _pos--; Render(); Slide(-1); Navigated?.Invoke(); } }
+    void Forward_Click(object sender, RoutedEventArgs e) { if (_pos < _nav.Count - 1) { _pos++; Render(); Slide(1); Navigated?.Invoke(); } }
 
     /// <summary>New pages come in from the side they live on: deeper from the right, back from the left.</summary>
     void Slide(int direction)
@@ -230,7 +238,7 @@ public partial class LibraryPanel : UserControl
         var q = SearchBox.Text.Trim();
         if (q.Length > 0) rows = rows.Where(r => !r.IsHeader && r.Sortable && r.Title.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
         var web = WebRows(q);
-        if (!rows.Any(r => r.IsHeader))
+        if (page.Sortable)
         {
             var fixedRows = rows.Where(r => !r.Sortable);
             var sorted = rows.Where(r => r.Sortable);
@@ -238,14 +246,14 @@ public partial class LibraryPanel : UserControl
             sorted = _descending
                 ? sorted.OrderBy(r => r.IsMedia).ThenByDescending(r => r.Title, StringComparer.CurrentCultureIgnoreCase)
                 : sorted.OrderBy(r => r.IsMedia).ThenBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase);
-            if (page.Section is Section.History or Section.Queue) sorted = rows.Where(r => r.Sortable); // keep chronological / queue order
             rows = fixedRows.Concat(sorted).ToList();
         }
         if (web.Count > 0) rows = [.. rows, .. web];
         List.ItemsSource = rows;
 
-        var count = rows.Count(r => !r.IsHeader && !r.IsAction);
-        CountText.Text = L.Items(count);
+        var count = rows.Count(r => !r.IsHeader && r.Sortable);
+        CountText.Text = count > 0 || !rows.Any(r => !r.Sortable && !r.IsAction) ? L.Items(count) : "";
+        SortBtn.IsEnabled = page.Sortable;
         BackBtn.IsEnabled = _pos > 0;
         ForwardBtn.IsEnabled = _pos < _nav.Count - 1;
         PopoutBtn.Visibility = page.Folder != null ? Visibility.Visible : Visibility.Collapsed;
@@ -298,7 +306,8 @@ public partial class LibraryPanel : UserControl
         Block("Continue watching", History,
             recent.Where(h => !h.Value.IsAudio && h.Value.Progress is > 0.01 and < 0.95).Select(h => MediaRow(h.Key, [h.Key], 0)));
         Block("Listen again", History, recent.Where(h => h.Value.IsAudio).Select(h => MediaRow(h.Key, [h.Key], 0)));
-        Block("Folders", Videos, Library.Data.VideoFolders.Concat(Library.Data.MusicFolders).Select(f => FolderRow(f, f, Library.Data.MusicFolders.Contains(f) ? Section.Music : Section.Videos)));
+        IEnumerable<Row> Folders() => Library.Data.VideoFolders.Concat(Library.Data.MusicFolders).Select(f => FolderRow(f, f, Library.Data.MusicFolders.Contains(f) ? Section.Music : Section.Videos));
+        Block("Folders", () => new Page(Section.Home, [new(L.T("Home"), Home), new(L.T("Folders"), null)], () => Folders().ToList(), Sortable: true), Folders());
         Block("Playlists", Playlists, Library.Data.Playlists.Select(PlaylistRow));
         if (rows.Count == 0)
         {
@@ -309,7 +318,7 @@ public partial class LibraryPanel : UserControl
     });
 
     Page Videos() => new(Section.Videos, Crumbs1("Videos"), () =>
-        [ActionRow("Add", AddVideoFolder), .. Library.Data.VideoFolders.Select(f => FolderRow(f, f, Section.Videos))]);
+        [ActionRow("Add", AddVideoFolder), .. Library.Data.VideoFolders.Select(f => FolderRow(f, f, Section.Videos))], Sortable: true);
 
     Page Music() => new(Section.Music, Crumbs1("Music"), () =>
     [
@@ -323,7 +332,7 @@ public partial class LibraryPanel : UserControl
     ]);
 
     Page Songs() => new(Section.Music, [new(L.T("Music"), Music), new(L.T("Songs"), null)], () =>
-        Library.Data.MusicFolders.Select(f => FolderRow(f, f, Section.Music)).ToList());
+        Library.Data.MusicFolders.Select(f => FolderRow(f, f, Section.Music)).ToList(), Sortable: true);
 
     /// <summary>Albums / Artists / Genres, from the tag index.</summary>
     readonly Dictionary<string, List<Row>> _groups = [];
@@ -338,10 +347,9 @@ public partial class LibraryPanel : UserControl
         return new(Section.Music,
         [new(L.T("Music"), Music), new(L.T(title), null)], () =>
         {
-            if (_groups.TryGetValue(title, out var rows)) return rows;
             if (_groupLoading.Add(title)) BuildGroups(title, key);
-            return [];
-        });
+            return _groups.GetValueOrDefault(title) ?? [Info("Loading…")];
+        }, Sortable: true);
     }
 
     async void BuildGroups(string title, Func<TrackMeta, string?> key)
@@ -352,7 +360,6 @@ public partial class LibraryPanel : UserControl
             .GroupBy(m => m.Name ?? "").Select(g => (Name: g.Key,
                 Files: g.Select(m => m.Path).Order(StringComparer.OrdinalIgnoreCase).ToList())).ToArray());
         if (version != _groupVersion) return;
-        _groupLoading.Remove(title);
         _groups[title] = groups.Select(g =>
         {
             var name = g.Name.Length > 0 ? g.Name : L.T("Unknown");
@@ -365,9 +372,11 @@ public partial class LibraryPanel : UserControl
 
     Page Folder(string dir, string root, Section section)
     {
-        var crumbs = new List<Crumb> { new(section.ToString(), section == Section.Music ? Songs : Videos) };
-        var rel = Path.GetRelativePath(Path.GetDirectoryName(root.TrimEnd('\\')) ?? root, dir).Split('\\');
-        var acc = Path.GetDirectoryName(root.TrimEnd('\\')) ?? "";
+        var crumbs = new List<Crumb> { new(L.T(section.ToString()), section == Section.Music ? Songs : Videos) };
+        var parent = Path.GetDirectoryName(root.TrimEnd('\\'));
+        var rel = Path.GetRelativePath(parent ?? root, dir).Split('\\');
+        if (parent == null) rel = [root, .. rel.Where(x => x != ".")];
+        var acc = parent ?? "";
         for (int i = 0; i < rel.Length; i++)
         {
             acc = Path.Combine(acc, rel[i]);
@@ -376,12 +385,13 @@ public partial class LibraryPanel : UserControl
         }
         return new(section, crumbs.ToArray(), () =>
         {
-            var files = Library.MediaFiles(dir).ToList();
+            var files = Library.MediaFiles(dir).OrderBy(Library.TitleOf, StringComparer.CurrentCultureIgnoreCase).ToList();
+            if (_descending) files.Reverse();
             return [
                 .. Library.MediaFolders(dir).Select(d => FolderRow(d, root, section)),
                 .. files.Select((f, i) => MediaRow(f, files, i)),
             ];
-        }, Folder: dir, More: () => [Item("Play all", "play", () => PlayFolder(dir)), Item("Refresh", "arrow-clockwise", () => { Library.ForgetFolders(); Render(); })]);
+        }, Folder: dir, More: () => [Item("Play all", "play", () => PlayFolder(dir)), Item("Refresh", "arrow-clockwise", () => { Library.ForgetFolders(); Render(); })], Sortable: true);
     }
 
     Page Network() => new(Section.Network, Crumbs1("Network"), () =>
@@ -397,11 +407,11 @@ public partial class LibraryPanel : UserControl
             Menu = () => [Item("Play", "play", () => Player.PlayList([s.Url], 0)), Item("Add to queue", "queue", () => Player.Enqueue([s.Url])),
                           new Separator(), Item("Remove", "trash", () => { Library.Data.Streams.Remove(s); Library.Touch(); })],
         }),
-    ]);
+    ], Sortable: true);
 
     DiscoveredList? _lan;
     List<NetItem>? _radioWorld, _radioLocal;
-    bool _radioLoading;
+    bool _radioLoading, _radioFailed;
     readonly Dictionary<string, List<NetItem>?> _browsed = new();
 
     /// <summary>Stops service discovery before libVLC goes away.</summary>
@@ -476,12 +486,12 @@ public partial class LibraryPanel : UserControl
                           }),
                           Item("Remove", "trash", () => { Library.Data.Podcasts.Remove(f); Library.Touch(); })],
         }),
-    ]);
+    ], Sortable: true);
 
     Page Radio() => new(Section.Network, [new(L.T("Network"), Network), new(L.T("Radio"), null)], () =>
     {
         var country = Net.HomeCountry();
-        if (_radioWorld == null && !_radioLoading)
+        if (_radioWorld == null && !_radioLoading && !_radioFailed)
         {
             _radioLoading = true;
             _ = LoadRadio(country);
@@ -497,7 +507,7 @@ public partial class LibraryPanel : UserControl
         rows.Add(new Row { IsHeader = true, Title = L.T("Popular worldwide") });
         rows.AddRange(StationRows(_radioWorld));
         return rows;
-    }, More: () => [Item("Refresh", "arrow-clockwise", () => { _radioWorld = _radioLocal = null; Render(); })]);
+    }, More: () => [Item("Refresh", "arrow-clockwise", () => { _radioWorld = _radioLocal = null; _radioFailed = false; Render(); })]);
 
     async Task LoadRadio(string? country)
     {
@@ -508,7 +518,7 @@ public partial class LibraryPanel : UserControl
             _radioWorld = await world;
             _radioLocal = await local;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { _radioFailed = true; }
         _radioLoading = false;
         Render();
     }
@@ -535,7 +545,7 @@ public partial class LibraryPanel : UserControl
         ActionRow("Import playlist", () => Player.ImportPlaylist()),
         .. Smart.Select(s => IconRow(L.T(s.Title), s.Glyph, () => Navigate(SmartPage(s.Title, s.Files)), sortable: false, menu: () => FilesMenu(s.Files()))),
         .. Library.Data.Playlists.Select(PlaylistRow),
-    ]);
+    ], Sortable: true);
 
     /// <summary>
     /// Playlists that fill themselves from what you play and add (music only, 50 at most). Songs from Spotify imports and
@@ -564,7 +574,7 @@ public partial class LibraryPanel : UserControl
 
     Page PlaylistPage(Playlist p) => new(Section.Playlists, [new(L.T("Playlists"), Playlists), new(p.Name, null)], () =>
         p.Items.Select((f, i) => MediaRow(f, p.Items, i, extra: () => [new Separator(), Item("Remove from playlist", "minus-circle", () => { p.Items.RemoveAt(i); Library.Touch(); })])).ToList(),
-        More: () => PlaylistMenu(p));
+        More: () => PlaylistMenu(p), List: p);
 
     Page History() => new(Section.History, Crumbs1("History"), () =>
         Library.Data.History.OrderByDescending(h => h.Value.LastPlayed)
@@ -588,7 +598,7 @@ public partial class LibraryPanel : UserControl
         {
             Title = title, Path = path, Progress = h?.Progress ?? 0, Dim = h != null && !active, Active = active, QueuePos = queueIndex,
             Click = () => { if (queueIndex >= 0) Player.PlayQueueAt(queueIndex); else Player.PlayList(context.ToList(), index); },
-            Menu = () => [.. FilesMenu([path], single: true), .. extra?.Invoke() ?? []],
+            Menu = () => [.. FilesMenu([path], single: true, queueIndex: queueIndex), .. extra?.Invoke() ?? []],
         };
     }
 
@@ -631,8 +641,9 @@ public partial class LibraryPanel : UserControl
     // ───────── menus & actions ─────────
 
     /// <summary>Context menu for files, or for a folder (resolved lazily so big folders aren't scanned until used).</summary>
-    IEnumerable<object> FilesMenu(List<string>? files, string? folder = null, bool single = false)
+    IEnumerable<object> FilesMenu(List<string>? files, string? folder = null, bool single = false, int queueIndex = -1)
     {
+        if (files is { Count: 0 }) return [];
         List<string> Resolve() => files ?? Library.MediaFiles(folder!, true).ToList();
         var add = Item("Add to playlist", "list-plus", () => { });
         foreach (var p in Library.Data.Playlists)
@@ -647,36 +658,55 @@ public partial class LibraryPanel : UserControl
         var target = folder ?? files![0];
         return
         [
-            Item(single ? "Play" : "Play all", "play", () => Player.PlayList(Resolve(), 0)),
-            Item("Play next", "skip-forward", () => Player.PlayNext(Resolve())),
-            Item("Add to queue", "queue", () => Player.Enqueue(Resolve())),
+            Item(single ? "Play" : "Play all", "play", () => { if (queueIndex >= 0) Player.PlayQueueAt(queueIndex); else Player.PlayList(Resolve(), 0); }),
+            .. queueIndex >= 0 ? [] : new object[] { Item("Play next", "skip-forward", () => Player.PlayNext(Resolve())), Item("Add to queue", "queue", () => Player.Enqueue(Resolve())) },
             .. single && files![0] is var song && (Library.IsAudio(song) || song.StartsWith("ytsearch://")) ? new object[] { Item("Radio by this song", "radio", () => Player.StartRadio(song)) } : [],
             add,
             .. folder != null || files!.Any(Library.IsAudio) ? new object[] { music } : [],
-            new Separator(),
-            .. single && !target.Contains("://") && (Library.IsAudio(target) || Path.GetExtension(target).ToLowerInvariant() is ".mp4" or ".m4v" or ".mkv" or ".webm") ? new object[] { Item("Edit tags…", "tag", () => Player.EditTags(target)) } : [],
-            Item("Show in Explorer", "folder-open", () => Reveal(target)),
+            .. target.Contains("://") ? [] : new object[] { new Separator() },
+            .. single && CanEditTags(target) ? new object[] { Item("Edit tags…", "tag", () => Player.EditTags(target)) } : [],
+            .. target.Contains("://") ? [] : new object[] { Item("Show in Explorer", "folder-open", () => Reveal(target)) },
         ];
     }
+
+    internal static bool CanEditTags(string path) =>
+        !path.Contains("://") && (Library.IsAudio(path) || Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".m4v" or ".mkv" or ".webm");
 
     IEnumerable<object> PlaylistMenu(Playlist p) =>
     [
         Item("Export playlist", "floppy-disk", () => Player.ExportPlaylist(p.Items)),
         Item("Play", "play", () => Player.PlayList(p.Items.ToList(), 0)),
         Item("Add to queue", "queue", () => Player.Enqueue(p.Items)),
-        .. Player.IsDownloading(p) ? new object[] { Item("Stop downloading", "x", () => { p.Offline = false; Library.Touch(); }) }
+        .. Player.IsDownloading(p) ? new object[] { Item("Stop downloading", "x", () =>
+            {
+                p.Offline = false;
+                BackgroundJobs.All.FirstOrDefault(j => j.State == JobState.Running && j.Name == L.F("Download: {0}", p.Name))?.Cancel();
+                Library.Touch();
+            }) }
             : p.Items.Any(i => i.Contains("://")) ? [Item("Download for offline", "arrow-down", () => Player.DownloadPlaylist(p))] : [],
         new Separator(),
         Item("Rename…", "pencil-simple", () =>
         {
             if (DialogWindow.AskName(Player, "Rename playlist", "Playlist name", "Choose a new title for this playlist.", "e.g., Favorite Videos", p.Name) is { } n)
-            { p.Name = n; Library.Touch(); }
+            {
+                p.Name = n;
+                for (var i = 0; i < _nav.Count; i++) if (_nav[i].List == p) _nav[i] = PlaylistPage(p);
+                Library.Touch();
+            }
         }),
         Item("Change thumbnail…", "image", () =>
         {
             if (DialogWindow.PickImage(Player) is { } img) { p.Thumb = img; Library.Touch(); }
         }),
-        Item("Delete", "trash", () => { Library.Data.Playlists.Remove(p); Library.Touch(); if (_nav[_pos].Section == Section.Playlists) Navigate(Playlists()); }),
+        Item("Delete", "trash", () =>
+        {
+            Library.Data.Playlists.Remove(p);
+            var before = _nav.Take(_pos + 1).Count(x => x.List == p);
+            _nav.RemoveAll(x => x.List == p);
+            _pos = Math.Max(_pos - before, _nav.Count > 0 ? 0 : -1);
+            Library.Touch();
+            if (before > 0) Navigated?.Invoke();
+        }),
     ];
 
     static MenuItem Item(string header, string glyph, Action click)
@@ -690,7 +720,7 @@ public partial class LibraryPanel : UserControl
     {
         var cm = new ContextMenu { PlacementTarget = anchor, Placement = placement };
         foreach (var i in items) cm.Items.Add(i);
-        cm.IsOpen = true;
+        cm.IsOpen = cm.Items.Count > 0;
     }
 
     void AddVideoFolder() => AddFolder(Library.Data.VideoFolders);
@@ -763,7 +793,12 @@ public partial class LibraryPanel : UserControl
 
     public void Find(string text)
     {
-        Show(Section.Music);
+        Navigate(new Page(Section.Music, [new(L.T("Music"), Music), new(L.T("Songs"), null)], () =>
+        {
+            var roots = Library.Data.MusicFolders.Select(f => f.TrimEnd('\\') + "\\").ToArray();
+            var files = Library.Data.Meta.Keys.Where(k => roots.Any(r => k.StartsWith(r, StringComparison.OrdinalIgnoreCase))).ToList();
+            return files.Select((f, i) => MediaRow(f, files, i)).ToList();
+        }));
         OpenSearch();
         SearchBox.Text = text;
     }
@@ -840,15 +875,21 @@ public partial class LibraryPanel : UserControl
     void SearchBox_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { CloseSearch(); Render(); e.Handled = true; }
-        else if (e.Key == Key.Enter && List.Items.OfType<Row>().FirstOrDefault(r => r.Click != null) is { } first) { first.Click!(); e.Handled = true; }
-        e.Handled |= e.Key is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down or Key.M or Key.F or Key.N or Key.P; // typing, not player hotkeys
-    }
+        else if (e.Key == Key.Enter && List.Items.OfType<Row>().FirstOrDefault(r => r.Click != null) is { } first) { first.Click!(); e.Handled = true; }    }
 
 #if DEBUG
     public void DebugClick(string title) => List.Items.OfType<Row>().FirstOrDefault(r => r.Title == title)?.Click?.Invoke();
 #endif
 
-    void Row_Loaded(object sender, RoutedEventArgs e) => ((sender as FrameworkElement)?.DataContext as Row)?.RequestThumb();
+    void Row_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe) return;
+        fe.DataContextChanged -= Row_DataContextChanged;
+        fe.DataContextChanged += Row_DataContextChanged;
+        (fe.DataContext as Row)?.RequestThumb();
+    }
+
+    static void Row_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e) => (e.NewValue as Row)?.RequestThumb();
 
     void Item_Click(object sender, MouseButtonEventArgs e) => ((sender as FrameworkElement)?.DataContext as Row)?.Click?.Invoke();
 

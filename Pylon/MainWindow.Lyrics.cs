@@ -97,15 +97,16 @@ public partial class MainWindow
         var cancel = BeginLyricsRequest();
         var request = _lyricsRequest;
         var track = _track;
-        var duration = Library.Data.Meta.GetValueOrDefault(path) is { DurationMs: > 0 } m ? m.DurationMs / 1000.0 : track.Duration;
+        var duration = LyricsDuration(path, track.Duration);
         try
         {
             _lyricsFor = path;
             LyricsPane.Clock ??= () => PlaybackClock() + LyricsOffset;
+            LyricsPane.Length ??= () => _mp.Length / 1000.0;
             if (LyricsPane.Tag == null)
             {
                 LyricsPane.Tag = true;
-                LyricsPane.Seek += s => SeekTo((long)(s * 1000));
+                LyricsPane.Seek += SeekLine;
             }
             if (path == _liveAddress) { LyricsPane.ShowMessage(L.T("No lyrics for live radio.")); return; }
             LyricsPane.ShowMessage(L.T("Looking for lyrics…"));
@@ -133,6 +134,8 @@ public partial class MainWindow
         }
         catch (OperationCanceledException) { }
     }
+
+    static double LyricsDuration(string path, double tagged) => Library.Data.Meta.GetValueOrDefault(path) is { DurationMs: > 0 } m ? m.DurationMs / 1000.0 : tagged;
 
     /// <summary>
     /// The next song's lyrics are looked up while this one plays (by its library tags), so they are there the moment it
@@ -172,9 +175,17 @@ public partial class MainWindow
         : _lyricsFor != CurrentPath || LyricsPane.Doc == null && LyricsPane.Message.Length == 0 ? L.T("Looking for lyrics…")
         : (object?)LyricsPane.Doc ?? LyricsPane.Message;
 
-    /// <summary>The recording's intro (seconds) when it runs longer than the original; 0 when none.</summary>
-    internal double IntroGap => _lengthFor == CurrentPath && _lengthGap >= 1 ? _lengthGap : 0;
+    /// <summary>Seconds the recording runs longer (negative: shorter) than the original; 0 when none.</summary>
+    internal double IntroGap => _lengthFor == CurrentPath && Math.Abs(_lengthGap) >= 1 ? _lengthGap : 0;
+    internal static string GapLabel(double gap) => L.F(gap > 0 ? "Lyrics Later by {0} s (the recording's intro)" : "Lyrics Sooner by {0} s (the recording is shorter)", Math.Abs(gap).ToString("0.0"));
     internal void SeekLyrics(double s) => SeekTo((long)(s * 1000));
+    internal void SeekLine(double s) => SeekLyrics(Math.Max(0, s - LyricsOffset));
+    internal bool LyricsAudio => _isAudio;
+    internal void ReloadOwnLyrics() { if (_isAudio && !_metaPending && CurrentPath is { } path) LoadLyrics(path, fresh: true); }
+
+    internal uint? VizPid => !IsVisible || WindowState == WindowState.Minimized ? null
+        : RemotePane.IsVisible ? RemotePane.TapPid
+        : _isAudio && PlaysNow && (Spectrum.On || SceneView.On) ? 0u : null;
 
     public void OpenLyricsWindow()
     {
@@ -191,7 +202,7 @@ public partial class MainWindow
         Osd(L.F("Lyrics timing {0} s", v.ToString("+0.00;-0.00;0")));
     }
 
-    void FindLyrics() => FindLyricsIn(this);
+    internal void FindLyrics() => FindLyricsIn(this);
 
     internal async void FindLyricsIn(Window owner)
     {
@@ -209,7 +220,7 @@ public partial class MainWindow
         var request = _lyricsRequest;
         try
         {
-            var result = await Lyrics.SearchDetailedAsync(track.Title, track.Artist, track.Album, track.Duration, artist, title, cancel);
+            var result = await Lyrics.SearchDetailedAsync(track.Title, track.Artist, track.Album, LyricsDuration(path, track.Duration), artist, title, cancel, path);
             var doc = result.Document;
             if (request != _lyricsRequest || CurrentPath != path || cancel.IsCancellationRequested) return;
             if (doc != null) { Library.Data.LyricFiles.Remove(path); Library.Touch(); LyricsPane.Show(doc); }
@@ -222,17 +233,19 @@ public partial class MainWindow
         catch (OperationCanceledException) { }
     }
 
-    void OpenLyricsFile()
+    void OpenLyricsFile() => OpenLyricsFileIn(this);
+
+    internal void OpenLyricsFileIn(Window owner)
     {
         if (CurrentPath is not { } path) return;
         var dlg = new OpenFileDialog { Filter = L.T("Lyrics") + " (*.lrc;*.ttml)|*.lrc;*.ttml" };
-        if (dlg.ShowDialog(this) != true) return;
+        if (dlg.ShowDialog(owner) != true) return;
         if (CurrentPath != path) return;
         CancelLyricsWork();
         Library.Data.LyricFiles[path] = dlg.FileName;
         Library.Touch();
         _lyricsFor = null;
-        if (!Settings.Bool("ui.lyrics")) Settings.Set("ui.lyrics", true);
+        if (owner == this && !Settings.Bool("ui.lyrics")) Settings.Set("ui.lyrics", true);
         else ApplyLyricsLayout();
     }
 
@@ -253,7 +266,7 @@ public partial class MainWindow
         Item("Show lyrics later", null, null, () => NudgeLyrics(-0.25, k)),
         Item(L.F("Reset timing ({0} s)", offset.ToString("+0.00;-0.00;0")), null, null, () => NudgeLyrics(0, k), enabled: offset != 0),
         // the recording found isn't the original release: the likely fix is the difference in length (a clip's intro)
-        .. _lengthGap >= 1 && !RemoteShown ? new object[] { Item(L.F("Lyrics Later by {0} s (the recording's intro)", _lengthGap.ToString("0.0")), null, null, () => NudgeLyrics(-_lengthGap - LyricsOffset)) } : [],
+        .. IntroGap is var gap && gap != 0 && !RemoteShown ? new object[] { Item(GapLabel(gap), null, null, () => NudgeLyrics(-gap - LyricsOffset)) } : [],
     ]);
     }
 

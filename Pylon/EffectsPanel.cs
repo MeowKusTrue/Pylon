@@ -22,7 +22,9 @@ public class EffectsPanel : Border
         Width = 400;
         SetResourceReference(BackgroundProperty, "PanelBg");
         Padding = new Thickness(20, 20, 12, 0);
-        Loaded += (_, _) => Render();
+        Action<string> onChange = k => { if (k is "audio.night" or "*") Render(); };
+        Loaded += (_, _) => { Settings.Changed += onChange; Render(); };
+        Unloaded += (_, _) => Settings.Changed -= onChange;
         ThemeManager.Changed += () => { if (IsLoaded) Render(); };
     }
 
@@ -65,7 +67,10 @@ public class EffectsPanel : Border
         else
         {
             Card("Equalizer", "audio.eq", Row("audio.eqpreset"), EqualizerBands(), Row("audio.eq2pass", false));
-            Card("Compressor", "audio.compressor", [.. Effects.Audio[0].Opts.Select(o => OptView.Row(o, stacked: true)), Reset("Reset compressor", [.. Effects.Audio[0].Opts.Select(o => o.Key)])]);
+            if (Settings.Bool("audio.night"))
+                Card("Compressor", null, new TextBlock { Text = L.T("Night mode is on: it runs the compressor with its own settings."), FontSize = 13, Foreground = R("FgA3"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10) }, Row("audio.night", false));
+            else
+                Card("Compressor", "audio.compressor", [.. Effects.Audio[0].Opts.Select(o => OptView.Row(o, stacked: true)), Reset("Reset compressor", [.. Effects.Audio[0].Opts.Select(o => o.Key)])]);
             Card("Spatializer", "audio.spatial", [Row("audio.spatialmode"), .. Effects.Audio[1].Opts.Select(o => OptView.Row(o, stacked: true))]);
             Card("Voice & pitch", null, Row("audio.pitch", false), Row("audio.karaoke", false), Row("audio.chorus", false), Row("audio.normalize", false));
         }
@@ -156,7 +161,7 @@ public class EffectsPanel : Border
                 Settings.Set(key, Math.Round(e.NewValue * 2) / 2);
                 Effects.BandEdited();
             };
-            slider.MouseDoubleClick += (_, _) => Settings.Set(key, 0.0);
+            slider.MouseDoubleClick += (_, _) => { Settings.Set(key, Settings.Find(key)!.Default); Effects.BandEdited(); };
             var col = new DockPanel();
             var label = new TextBlock { Text = i < 0 ? L.T("Pre") : Effects.BandLabel(i), FontSize = 10, Foreground = i < 0 ? R("Accent") : R("FgA2"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
             DockPanel.SetDock(label, Dock.Bottom);

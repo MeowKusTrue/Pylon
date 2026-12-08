@@ -29,6 +29,27 @@ public static class SpicyLyrics
 
     public static bool Enabled => Key.Length > 0;
 
+    public static async Task<string> CheckKeyAsync()
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.spicylyrics.org/v1/lyrics/1QV6tiMFM6fSOKOGLMHYYg");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
+            using var res = await Http.SendAsync(req);
+            if ((int)res.StatusCode is 401 or 403) return "Spicy Lyrics refused the key.";
+            if ((int)res.StatusCode == 429) return "Too many requests. Try again in a minute.";
+            res.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            return doc.RootElement.TryGetProperty("Body", out var body) && Str(body, "source") == "spicy_lyrics"
+                ? "The key works. Word-by-word community lyrics are available."
+                : "The key works, but without community lyrics.";
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or FormatException or InvalidOperationException)
+        {
+            return "Couldn't reach Spicy Lyrics.";
+        }
+    }
+
     /// <summary>The Spicy Lyrics JSON for the track (raw, for the cache), or null.</summary>
     public static async Task<string?> FetchAsync(string path, string title, string artist, double duration, string tags, CancellationToken cancel = default, string? album = null)
     {
@@ -270,6 +291,21 @@ public static class SpicyLyrics
     }
 
     // ───────── response → lines ─────────
+
+    public static bool Downgrades(string kept, string fresh)
+    {
+        static (string?, string?) Of(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("Body", out var body) ? (Str(body, "id"), Str(body, "source")) : (null, null);
+        }
+        try
+        {
+            var (a, b) = (Of(kept), Of(fresh));
+            return a.Item1 == b.Item1 && a.Item2 == "spicy_lyrics" && b.Item2 != "spicy_lyrics";
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) { return false; }
+    }
 
     /// <summary>Spicy's { Body: { Type, Content, source, UploadAttribution } } → our lyrics, with the attribution the API asks for.</summary>
     public static LyricsDoc? Parse(string json)

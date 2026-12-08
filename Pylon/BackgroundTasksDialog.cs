@@ -21,7 +21,7 @@ public partial class DialogWindow
             if (rows.Keys.Except(jobs).Any()) { rows.Clear(); list.Children.Clear(); }
             if (jobs.Length == 0 && list.Children.Count == 0) list.Children.Add(Section("No background tasks", "Downloads and conversions will appear here."));
             if (jobs.Length > 0 && rows.Count == 0) list.Children.Clear();
-            foreach (var job in jobs.Reverse())
+            foreach (var job in jobs)
             {
                 if (!rows.TryGetValue(job, out var row))
                 {
@@ -42,7 +42,7 @@ public partial class DialogWindow
                         if (Directory.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
                         else if (File.Exists(path)) Process.Start("explorer.exe", $"/select,\"{path}\"");
                     });
-                    list.Children.Add(new Border { Margin = new Thickness(0, 0, 0, 16), Child = Stack(title, detail, bar,
+                    list.Children.Insert(0, new Border { Margin = new Thickness(0, 0, 0, 16), Child = Stack(title, detail, bar,
                         new StackPanel { Orientation = Orientation.Horizontal, Children = { cancel, retry, open } }) });
                     rows[job] = row = (detail, bar, cancel, retry, open);
                 }
@@ -51,7 +51,7 @@ public partial class DialogWindow
                     + (job.Detail.Length > 0 ? " — " + L.T(job.Detail) : "") + (speed.Length > 0 ? " · " + speed : "");
                 row.Bar.Value = job.Progress;
                 row.Cancel.IsEnabled = job.State == JobState.Running;
-                row.Retry.IsEnabled = job.State is JobState.Failed or JobState.Cancelled;
+                row.Retry.IsEnabled = job.Retryable && job.State is JobState.Failed or JobState.Cancelled;
                 row.Open.IsEnabled = job.Output != null;
             }
         }

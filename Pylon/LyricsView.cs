@@ -101,6 +101,7 @@ public class LyricsView : Grid
 
     /// <summary>Playback position in seconds (interpolated by the host between libVLC time updates).</summary>
     public Func<double>? Clock;
+    public Func<double>? Length;
 
     /// <summary>The user clicked a line: seek here (seconds).</summary>
     public event Action<double>? Seek;
@@ -170,6 +171,7 @@ public class LyricsView : Grid
         _message.Margin = new Thickness(12, 0, 12, 0);
         ApplyAlign();
         IsVisibleChanged += (_, _) => Hook();
+        _roll.Tick += (_, _) => Roll(_clock.Elapsed.TotalSeconds);
         // static events: a closed Spotify lyrics window must not stay subscribed (and rebuilt on every theme change)
         Loaded += (_, _) =>
         {
@@ -219,6 +221,7 @@ public class LyricsView : Grid
     readonly Border _bar = new() { Width = 4, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 4, 0), Opacity = 0, Cursor = Cursors.Arrow };
     readonly TranslateTransform _barY = new();
     readonly DispatcherTimer _barHide = new() { Interval = TimeSpan.FromSeconds(1.2) };
+    readonly DispatcherTimer _roll = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
     double _dragFrom = double.NaN, _dragScroll;
 
     Border Scrollbar()
@@ -770,6 +773,8 @@ public class LyricsView : Grid
             _shining = shine;
             _shine.BeginAnimation(TranslateTransform.XProperty, shine ? new DoubleAnimation(-1, 1, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } } : null);
         }
+        var roll = IsVisible && _doc is { Synced: false } && Clock != null && Length != null && !Motion.SleepsFor(this);
+        if (roll != _roll.IsEnabled) { _lastFrame = double.NaN; _roll.IsEnabled = roll; }
         var on = IsVisible && _doc is { Synced: true } && !Motion.SleepsFor(this);
         if (on == _hooked) return;
         _hooked = on;
@@ -786,6 +791,18 @@ public class LyricsView : Grid
         _lastRt = rt;
         if (rt - _lastFrame < (Slow ? 1 / 31.0 : 1 / 62.0) * 0.75) return;
         Update(rt);
+    }
+
+    void Roll(double now)
+    {
+        var dt = double.IsNaN(_lastFrame) ? 0 : Math.Min(0.25, now - _lastFrame);
+        _lastFrame = now;
+        var length = Length?.Invoke() ?? 0;
+        if (length <= 0 || Clock == null || _bar.IsMouseCaptured || DateTime.Now < _manualUntil) return;
+        var max = Math.Max(0, _stack.ActualHeight - 400 - (ActualHeight - _inset));
+        var goal = -max * Math.Clamp((Clock() / length - 0.05) / 0.88, 0, 1);
+        if (Math.Abs(goal - _scroll.Y) < 0.05) return;
+        Motion.Set(_scroll, TranslateTransform.YProperty, _scroll.Y + (goal - _scroll.Y) * (1 - Math.Exp(-dt / 0.3)));
     }
 
     double _lastRt = -1;

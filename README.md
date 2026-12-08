@@ -35,7 +35,9 @@ Pylon brings **[Juxtopposed](https://www.youtube.com/@juxtopposed)'s open "VLC R
 - **Settings:** 13 categories and about 150 options. They apply instantly; when libVLC must restart, playback resumes where it was.
 - **Effects:** a 10-band equalizer with presets, compressor, spatializer, stereo widener, pitch shift, and karaoke. For video: color, crop and rotate.
 - **Themes:** dark, light, follow Windows, OLED black, Midnight, Nord and Sepia, plus 9 accent colors and adjustable corner rounding (including the window corners on Windows 11).
-- **Lyrics:** syllable-by-syllable karaoke in the style of Spicy Lyrics (glow, blur by distance, click a line to jump). Reads `.ttml` (Apple / Spicy Lyrics / spicy-translate, with background vocals and duets) and `.lrc` next to the track, or finds synced lyrics on LRCLIB.
+- **Lyrics:** syllable-by-syllable karaoke in the style of Spicy Lyrics (glow, blur by distance, click a line to jump). Reads `.ttml` (Apple / Spicy Lyrics / spicy-translate, with background vocals and duets) and `.lrc` next to the track, or finds lyrics through Spicy Lyrics, LRCLIB and NetEase. Text without timings scrolls by itself to the end of the song, and a separate "lyrics only" window works the same way. You can add your own Spicy Lyrics key.
+- **Visualizer:** Plasma, Sphere, Cloud, Vibe and Light Rays drawn on the GPU in the colors of the cover, with the cover inside the effect or on its own, plus bars under it.
+- **Other players:** lyrics and visuals for whatever another app is playing on this computer.
 - **Video:** NVIDIA RTX / Intel Super Resolution and RTX Video HDR, chapters on the seek bar, bookmarks (`Ctrl+B`), 360° video you look around with the mouse, a blurred backdrop of the video's own frames instead of black bars.
 - **Windows:** media session (track and cover in the volume flyout and on the lock screen, media keys), taskbar thumbnail buttons, own icon for every file format.
 - **Websites:** YouTube, Twitch, VK, Rutube, SoundCloud and about 1,800 other sites through [yt-dlp](https://github.com/yt-dlp/yt-dlp) (downloaded on first use, kept up to date). Paste a playlist or channel and its videos join the queue.
@@ -54,6 +56,7 @@ Pylon brings **[Juxtopposed](https://www.youtube.com/@juxtopposed)'s open "VLC R
 
 | | |
 |---|---|
+| ![Word-by-word lyrics](docs/screenshots/lyrics.png) | ![Visualization panel](docs/screenshots/viz.png) |
 | ![Settings](docs/screenshots/settings.png) | ![Effects](docs/screenshots/fx.png) |
 | ![Light theme](docs/screenshots/light.png) | ![Onboarding](docs/screenshots/onb.png) |
 
@@ -131,6 +134,12 @@ Pylon exists because **Juxtopposed** redesigned VLC and shared the whole design 
 Watch how it was made — **[I Redesigned VLC After 25 Years](https://youtu.be/ERFeOgqk324)** — and see the original
 **[VLC Redesign Figma file](https://www.figma.com/community/file/1691465999134370980/vlc-redesign)**. Thank you, Juxtopposed, for the thoughtful design and for making it free to build on! 💛
 
+## A huge thank you to Spicy Lyrics
+
+The way lyrics live and breathe in Pylon comes from **[Spicy Lyrics](https://spicylyrics.org)** by [Spikerko](https://github.com/Spikerko/spicy-lyrics) and its community. Their extension set the bar for word-by-word lyrics, their [API](https://developers.spicylyrics.org) brings those lyrics into Pylon, and people sync them by hand, line by line, for everyone else to sing along. **Thank you, truly.** 🧡
+
+If you enjoy the lyrics here, go give [their project](https://github.com/Spikerko/spicy-lyrics) a star. Pylon is an independent project and is not affiliated with Spicy Lyrics.
+
 ## Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
@@ -146,7 +155,7 @@ Only binaries built by GitHub Actions from this repository's source (`.github/wo
 Pylon has no telemetry, analytics, ads or accounts of its own. It doesn't send your files, your library or your history anywhere; they stay in `%AppData%\Pylon` on your computer. It goes online only for the features below, and only with the data each one needs:
 
 - **Updates:** GitHub (github.com, api.github.com), checked at startup to find and download new versions. Turn off in Settings → General.
-- **Lyrics** (on by default, Settings → Interface → Lyrics): the track's artist, title, album and length go to [LRCLIB](https://lrclib.net), [ListenBrainz](https://listenbrainz.org) (to find the Spotify id) and [Spicy Lyrics](https://spicylyrics.org). Only if you add your own Spotify app keys: the Spotify Web API and Deezer, for the same lookup.
+- **Lyrics** (on by default, Settings → Lyrics): the track's artist, title, album and length go to [LRCLIB](https://lrclib.net), [ListenBrainz](https://listenbrainz.org) (to find the Spotify id) and [Spicy Lyrics](https://spicylyrics.org). Only if you add your own Spotify app keys: the Spotify Web API and Deezer, for the same lookup.
 - **Titles and cover art** (off by default, Settings → Privacy): artist and album or title go to the iTunes Search API for missing covers, and libVLC runs its own metadata lookups. Songs without any tags are recognized by an audio fingerprint (not the audio itself) through [AcoustID](https://acoustid.org), with covers from the Cover Art Archive; the fingerprint tool fpcalc is downloaded from GitHub once.
 - **Spotify:** an import reads the public Spotify page of the link you paste; songs not in your library are searched on YouTube by artist and title. Lyrics for Spotify read what the Spotify app plays from Windows' media session on this computer.
 - **What you open:** network streams, radio (the [radio-browser.info](https://www.radio-browser.info) directory), podcasts you add, and web pages played through yt-dlp, which talks to the site of that page.
@@ -179,7 +188,7 @@ Thank you for any support, and just as much for bug reports and ideas.
 
 VLC and the VLC cone are trademarks of VideoLAN. Pylon is an independent project and is not affiliated with or endorsed by VideoLAN.
 
-## New features in the working version
+## More
 
 Ctrl+Shift+P searches actions and settings (Ctrl+Shift+K in the YouTube layout); Ctrl+Z undoes queue edits. Library tools import/export M3U8, M3U and XSPF and preview moved-file relinking. Per-file tracks, speed and delays are remembered; folder track preferences are saved explicitly.
 

@@ -24,16 +24,13 @@ public class Opt
     public Action<Window>? Run;
     public bool Engine;                             // applied by restarting libVLC with new arguments
     public string? Unavailable;                     // shown disabled with this reason
-    public Func<bool>? Visible;
-    public Func<FrameworkElement>? Build;          // Custom: a whole block of its own (the default player card)
+    public (string Key, string Value)? Needs;
+    public Func<FrameworkElement>? Build;         // Custom: a whole block of its own (the default player card)
 
     public string[] Choices => DynamicOptions?.Invoke() is { Length: > 0 } d ? d : Options;
 }
 
-public record Section(string Heading, List<Opt> Opts)
-{
-    public Func<bool>? Visible { get; init; }
-}
+public record Section(string Heading, List<Opt> Opts);
 
 public record Category(string Name, string Glyph, string Title, string Group, List<Section> Sections, List<Section> Advanced);
 
@@ -55,7 +52,9 @@ public static class Settings
         try
         {
             _values = ParseProfile(File.ReadAllText(FilePath));
-            if (_values.GetValueOrDefault("ui.scene") is "Ripple" or "Radial" or "Horizon" or "Liquid" or "Voice") _values.Remove("ui.scene");
+            if (_values.GetValueOrDefault("ui.scene") == "Siri") _values["ui.scene"] = "Sphere";
+            if (_values.TryGetValue("ui.scene", out var scene) && !Find("ui.scene")!.Options.Contains(scene)) _values.Remove("ui.scene");
+            if (_values.Remove("ui.spectrum", out var spectrum) && spectrum == "Off") _values["ui.spectrumstyle"] = "Off";
         }
         catch (FileNotFoundException) { _values = new(); }
         catch (DirectoryNotFoundException) { _values = new(); }
@@ -139,7 +138,7 @@ public static class Settings
 
     public static void ResetAll()
     {
-        _values.Clear();
+        foreach (var k in _values.Keys.Where(k => Find(k) != null || k.StartsWith("lyrics.font.")).ToArray()) _values.Remove(k);
         Version++;
         Save();
         Changed?.Invoke("*");
@@ -346,6 +345,55 @@ public static class Settings
     static Opt Act(string label, string button, Action<Window> run, string? info = null) => new() { Kind = OptKind.Action, Label = label, ButtonText = button, Run = run, Info = info };
     static Opt Off(this Opt o, string reason = NotYet) { o.Unavailable = reason; return o; }
 
+    static Opt SpicyKeyHelp() => new()
+    {
+        Kind = OptKind.Custom, Label = "How to get a key",
+        Build = () =>
+        {
+            Brush R(string key) => (Brush)Application.Current.FindResource(key);
+            TextBlock Line(string text, string color = "FgA2", double top = 6) => new() { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = R(color), Margin = new Thickness(0, top, 0, 0) };
+            Button Btn(string text, Action click)
+            {
+                var b = new Button { Content = L.T(text), Style = (Style)Application.Current.FindResource("SecondaryButton"), MinWidth = 100, Height = 32, Background = R("BgRaised"), Margin = new Thickness(0, 0, 10, 0) };
+                b.Click += (_, _) => click();
+                return b;
+            }
+            static void Go(string url)
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+            var status = Line("", "FgA1");
+            status.Visibility = Visibility.Collapsed;
+            Button check = null!;
+            check = Btn("Check the key", async () =>
+            {
+                check.IsEnabled = false;
+                status.Visibility = Visibility.Visible;
+                status.Text = L.T("Checking…");
+                status.Text = L.T(await SpicyLyrics.CheckKeyAsync());
+                check.IsEnabled = true;
+            });
+            var links = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children =
+            {
+                Btn("Write to Spicy Lyrics", () => Go("mailto:hi@spicylyrics.org?subject=Spicy%20Lyrics%20API%20access")),
+                Btn("Open the developer site", () => Go("https://developers.spicylyrics.org/dashboard")),
+            } };
+            return new StackPanel { Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { check } },
+                status,
+                Line(L.T("How to get a key"), "FgA1", 16),
+                Line(L.T("1. Write to hi@spicylyrics.org that you need a key for the Pylon player. Keys are by invitation only.")),
+                Line(L.T("2. After the invitation, open developers.spicylyrics.org and create an application.")),
+                Line(L.T("3. Wait for the review and copy the key. A secret key (sl_sk_…) is shown only once.")),
+                Line(L.T("4. Paste it into the field above and press “Check the key”.")),
+                Line(L.T("Don't share the key or post screenshots with it."), "FgA3", 10),
+                links,
+            } };
+        },
+    };
+
     /// <summary>
     /// A sign-in row: "Signed in (as name)" or "Not signed in", and one button that does the other thing — not a Sign in
     /// and a Sign out button side by side.
@@ -391,6 +439,7 @@ public static class Settings
         },
     };
     static Opt Eng(this Opt o) { o.Engine = true; return o; }
+    static Opt When(this Opt o, string key, string value) { o.Needs = (key, value); return o; }
     static Section Sec(string heading, params Opt[] opts) => new(heading, [.. opts]);
 
     static readonly string Videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
@@ -421,7 +470,7 @@ public static class Settings
             Sec("Startup and tray",
                 T("ui.compact", "Start in compact mode", false, "Open in the miniplayer."),
                 T("ui.tray", "Show a system tray icon", false, "Minimizing hides Pylon to the tray; click the icon to bring it back."),
-                T("ui.traymin", "Start minimized to the tray", false),
+                T("ui.traymin", "Start minimized to the tray", false).When("ui.tray", "true"),
                 T("general.background", "Keep Pylon ready in the background", true,
                     "Closing the window hides it, and Pylon starts with Windows without a window: files open at once. Quit Pylon from the tray icon."),
                 T("ui.front", "Bring Pylon to the front when playback starts", false)),
@@ -436,7 +485,6 @@ public static class Settings
         ],
         [
             Sec("Diagnostics",
-                T("general.dev", "Developer mode", false, "Shows developer options under Advanced."),
                 T("general.log", "Save a log", false, "Write libVLC messages to a text file."),
                 FileOpt("general.logfile", "Log file", Path.Combine(Library.Dir, "pylon-log.txt")),
                 C("general.loglevel", "Log details", "Errors only", ["Errors only", "Warnings", "Everything"]),
@@ -446,14 +494,8 @@ public static class Settings
                 Act("Open configurations folder", "Open", _ => System.Diagnostics.Process.Start("explorer.exe", $"\"{Library.Dir}\"")),
                 Act("Reset all settings", "Reset", w =>
                 {
-                    if (MessageBox.Show(w, "Reset every setting to its default?", "Pylon", MessageBoxButton.OKCancel) == MessageBoxResult.OK) ResetAll();
+                    if (MessageBox.Show(w, L.T("Reset every setting to its default?"), "Pylon", MessageBoxButton.OKCancel) == MessageBoxResult.OK) ResetAll();
                 })),
-            Sec("Developer options",
-                T("dev.syslog", "Write to the system log", false).Off(NotInLibVlc),
-                T("dev.syslogdebug", "Include debug messages in the system log", false).Off(NotInLibVlc),
-                Txt("dev.syslogid", "System log identity", "pylon").Off(NotInLibVlc),
-                C("dev.facility", "System log facility", "User", ["User", "Daemon", "Local0"]).Off(NotInLibVlc))
-                with { Visible = () => Bool("general.dev") },
         ]),
 
         new("Look", "paint-brush-duotone", "Look & feel", "App",
@@ -469,7 +511,7 @@ public static class Settings
                 Seg("ui.musicbg", "Behind the music", "Blurred cover", "Theme color", "Cover color", "Blurred cover"),
                 T("ui.livebg", "Live background", true, "The blurred picture behind music and video slowly drifts.")),
             Sec("Visualization",
-                C("ui.scene", "Behind the cover", "Plasma", ["Off", "Plasma", "Siri", "Cloud", "Vibe", "Rays", "Bio", "Wave", "Bloom"],
+                C("ui.scene", "Behind the cover", "Plasma", ["Off", "Plasma", "Sphere", "Cloud", "Vibe", "Rays", "Bio", "Wave", "Bloom"],
                     "Animation behind the cover while music plays, in the cover's colors."),
                 C("ui.spectrumstyle", "Under the cover", "Bars", ["Off", "Bars", "Mirror", "Wave", "Pulse"], "Bars under the cover while music plays. Pulse: soft waves that breathe with the music."),
                 S("ui.sceneopacity", "Brightness", 0.75, 0.2, 1, 0.05, ""),
@@ -493,7 +535,7 @@ public static class Settings
                 S("ui.opacity", "Window opacity", 100, 10, 100, 5, "%").Off("Video windows can't be translucent")),
             Sec("Playback controls",
                 C("ui.autohide", "Auto-hide the controls", "In fullscreen only", ["Never", "In fullscreen only", "Always"]),
-                S("ui.hideafter", "Hide after", 3, 0, 10, 0.5, " s"),
+                S("ui.hideafter", "Hide after", 3, 0.5, 10, 0.5, " s"),
                 T("ui.fscontrols", "Show controls in fullscreen", true),
                 S("ui.fsopacity", "Fullscreen controls opacity", 100, 10, 100, 5, "%"),
                 C("ui.sensitivity", "Fullscreen controls sensitivity", "Medium", ["Low", "Medium", "High"])),
@@ -512,8 +554,9 @@ public static class Settings
         ],
         [
             Sec("Your own keys (optional)",
-                new Opt { Kind = OptKind.Text, Key = "lyrics.spicykey", Label = "Spicy Lyrics API key", ButtonText = "sl_pk_… / sl_sk_…",
-                          Info = "Not needed: Pylon has its own key. Only for your own limits (developers.spicylyrics.org). Stored only on this computer." }),
+                new Opt { Kind = OptKind.Password, Key = "lyrics.spicykey", Label = "Spicy Lyrics API key",
+                          Info = "Optional. Your own key (sl_pk_… or sl_sk_…) is used instead of Pylon's. Stored only on this computer." },
+                SpicyKeyHelp()),
         ]),
 
         new("Online", "users-three-duotone", "Spotify, Friends & Services", "App",
@@ -532,7 +575,7 @@ public static class Settings
                     }, SpotifyApi.SignOut),
                 new Opt { Kind = OptKind.Text, Key = "lyrics.spotifyid", Label = "Your own Spotify app (optional)", ButtonText = "Client ID",
                           Info = "Pylon has its own Spotify app. Only if you want yours: its Client ID from developer.spotify.com, with http://127.0.0.1:47851/callback as a redirect URI (another port below if that one is taken)." },
-                new Opt { Kind = OptKind.Text, Key = "lyrics.spotifysecret", Label = "Spotify client secret" },
+                Pw("lyrics.spotifysecret", "Spotify client secret", engine: false),
                 N("spotify.port", "Spotify sign-in port", 47851, 1024, 65535)),
             Sec("Watch together",
                 Txt("party.name", "Your name in watch together", "", Environment.UserName),
@@ -668,8 +711,6 @@ public static class Settings
         ],
         [
             Sec("",
-                Txt("video.customaspect", "Custom aspect ratios", "", "e.g., 21:9, 32:9"),
-                Txt("video.customcrop", "Custom crop ratios", "", "e.g., 2.76:1"),
                 Txt("video.par", "Monitor pixel aspect ratio", "1:1", engine: true)),
         ]),
 
@@ -757,13 +798,11 @@ public static class Settings
                 T("library.singlefm", "Apply to files opened from the file manager", true),
                 T("library.enqueue", "Add to the playlist instead of replacing it", false),
                 C("library.subfolders", "When opening a folder", "Include subfolders", ["Include subfolders", "Only this folder"]),
-                T("library.hidden", "Show hidden files", false),
                 Act("Default player and file icons", "Open", w => DialogWindow.FileTypes(w),
                     "The formats Pylon opens, with their icons; make Pylon the default player in Windows."),
                 Act("Previews in Explorer for every format", "Install", w => _ = ShellRegistration.InstallIcarosAsync(w),
                     "Frames for FLV, RMVB, VOB and other formats Windows can't show, through the free Icaros extension.")),
             Sec("Metadata & artwork",
-                C("library.artsource", "Fetch titles and artwork", "From the file only", ["From the file only", "From the internet too"], "Same as the internet option under Privacy."),
                 T("library.enabled", "Use the media library", true, "Show the library sidebar."),
                 Dir("library.offline", "Folder for offline playlists", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "Pylon")),
                 T("library.websearch", "Search YouTube Music too", true, "The library search also lists songs from YouTube Music to play, queue or start a radio from. What you type is sent to YouTube.")),
@@ -778,7 +817,7 @@ public static class Settings
                 N("net.stream", "Network streams", 1000, 0, 60000, " ms", engine: true),
                 N("net.live", "Live capture", 300, 0, 60000, " ms", engine: true)),
             Sec("Proxy",
-                Seg("net.proxymode", "Proxy for websites", "Automatic", "Automatic", "Off"),
+                Seg("net.proxymode", "Proxy for websites", "Automatic", "Automatic", "Off").Eng(),
                 new Opt { Kind = OptKind.Text, Key = "net.proxy", Label = "Proxy address", ButtonText = "socks5://user:pass@host:1080 · http://host:8080", Engine = true,
                           Info = "For YouTube and other sites (yt-dlp) and for playing what they give. Any of: host:port, http://, https://, socks4://, socks5://, socks5h://, with user:password@ if it needs a sign-in. Empty with Automatic: the proxy of your VPN app or of Windows." },
                 Pw("net.proxypass", "Proxy password"),
@@ -804,7 +843,7 @@ public static class Settings
                 T("perf.softwareui", "Interface compatibility mode", false, "Use if lyrics, buttons or backgrounds show black rectangles or incorrect colors. Draws the interface without GPU acceleration; video decoding is unchanged."),
                 T("perf.drop", "Drop frames when the system can't keep up", true, engine: true),
                 T("perf.realtime", "Give Pylon real-time priority", false, "Raises the process priority."),
-                C("perf.priority", "Process priority", "Normal", ["Below normal", "Normal", "Above normal", "High"]),
+                C("perf.priority", "Process priority", "Normal", ["Below normal", "Normal", "Above normal", "High"]).When("perf.realtime", "false"),
                 Act("Rescan plugins", "Rescan", w => RescanPlugins?.Invoke(w))),
         ],
         [
