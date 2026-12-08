@@ -537,6 +537,7 @@ public sealed class RemoteView : Grid
         _mixerScroll = new ScrollViewer { Content = new StackPanel { Children = { mixerBar, _empty, _mixer } }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 12, 0, 0) };
         _mixerScroll.IsVisibleChanged += (_, _) => { SyncMixPoll(); if (_mixerScroll.IsVisible) RefreshMixer(); };
         _scene.Sung = () => _lyrics.Singing();
+        _scene.Toned = () => { _lyrics.Recolor(); ApplyBg(); };
         _scene.CoverInside = inside =>
         {
             _cover.Opacity = inside ? 0 : 1;

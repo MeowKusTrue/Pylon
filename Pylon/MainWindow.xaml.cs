@@ -168,6 +168,7 @@ public partial class MainWindow : Window
         Scene.Cover = () => ArtFrame.IsVisible && ArtFrame.ActualWidth > 0 ? ArtFrame.TransformToVisual(Scene).TransformBounds(new Rect(ArtFrame.RenderSize)) : null;
         Scene.Text = () => MusicCaption.IsVisible && MusicCaption.ActualWidth > 0 ? MusicCaption.TransformToVisual(Scene).TransformBounds(new Rect(MusicCaption.RenderSize)) : null;
         Scene.Sung = LyricsPane.Singing;
+        Scene.Toned = () => { LyricsPane.Recolor(); ApplyMusicBg(); };
         Scene.CoverInside = inside => { _coverInside = inside; ApplyCoverInside(); };
         // the preview card's shadow reaches down over the bar; with a hit-testable popup window the pointer "left" the bar,
         // the popup closed, the pointer was back on the bar, it reopened... (flickering cursor and card). Make it click-through.
@@ -2482,7 +2483,7 @@ public partial class MainWindow : Window
         var blurred = mode is not ("Theme color" or "Cover color");
         ArtBackdrop.Visibility = blurred ? Visibility.Visible : Visibility.Collapsed;
         ArtBackdrop.Live = blurred && MusicView.Visibility == Visibility.Visible && Settings.Bool("ui.livebg") && !Motion.Lite;
-        if (mode == "Cover color" && ArtImage.Source != null && TryFindResource("StageBg") is SolidColorBrush stage)
+        if (mode == "Cover color" && ArtImage.Source != null && MusicView.TryFindResource("StageBg") is SolidColorBrush stage)
         {
             var c = Scene.Main;
             var tone = new SolidColorBrush(Color.FromRgb((byte)(c.R + (stage.Color.R - c.R) * 0.4), (byte)(c.G + (stage.Color.G - c.G) * 0.4), (byte)(c.B + (stage.Color.B - c.B) * 0.4)));

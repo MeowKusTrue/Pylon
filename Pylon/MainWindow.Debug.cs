@@ -72,6 +72,7 @@ public partial class MainWindow
                 case "search": Sidebar.OpenSearch(); ((TextBox)Sidebar.FindName("SearchBox")).Text = arg; break;
                 case "menu": MenuBtn_Click(MenuBtn, new RoutedEventArgs()); break;
                 case "vizpanel": VizPanel.Show(MenuBtn, System.Windows.Controls.Primitives.PlacementMode.Bottom); break;
+                case "press": Press(arg); break;
                 case "ctx": Stage_RightClick(Stage, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = MouseRightButtonUpEvent }); break;
                 case "minimal": _minimal = true; ApplyLayout(); break;
                 case "mini": ToggleMiniplayer(); break;
@@ -946,6 +947,28 @@ public partial class MainWindow
         var popups = FindPopups();
         for (int k = 0; k < popups.Count; k++) Snap(popups[k], Path.ChangeExtension(outFile, $".popup{k}.png"));
         Application.Current.Shutdown();
+    }
+
+    static IEnumerable<DependencyObject> Tree(DependencyObject root)
+    {
+        yield return root;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Tree(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+
+    static void Press(string text)
+    {
+        var all = PresentationSource.CurrentSources.OfType<HwndSource>().Select(s => s.RootVisual).OfType<DependencyObject>().SelectMany(Tree).ToList();
+        var tileOnly = text.StartsWith('=');
+        var label = L.T(text.TrimStart('='));
+        if (!tileOnly && all.OfType<System.Windows.Controls.Primitives.ButtonBase>().FirstOrDefault(b => b.IsVisible && (b.Content as string)?.StartsWith(label) == true) is { } button)
+        {
+            if (button is RadioButton radio) radio.IsChecked = true;
+            else button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        }
+        else if (all.OfType<TextBlock>().Select(t => t.Text == label ? VisualTreeHelper.GetParent(t) as StackPanel : null).FirstOrDefault(p => p?.Cursor == Cursors.Hand) is { } tile)
+            tile.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = MouseLeftButtonUpEvent });
+        else throw new InvalidOperationException("press: nothing named " + text);
     }
 
     static List<FrameworkElement> FindPopups() =>

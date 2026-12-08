@@ -163,7 +163,22 @@ public class SceneView : FrameworkElement
         IsHitTestVisible = false;
         IsVisibleChanged += (_, _) => Sync();
         Motion.AsleepChanged += Sync;
+        Loaded += (_, _) => { ThemeManager.Changed -= Tone; ThemeManager.Changed += Tone; PowerPolicy.Changed -= Tone; PowerPolicy.Changed += Tone; Tone(); };
+        Unloaded += (_, _) => { ThemeManager.Changed -= Tone; PowerPolicy.Changed -= Tone; };
         Load();
+    }
+
+    ResourceDictionary? _night;
+    public Action? Toned;
+
+    void Tone()
+    {
+        if (ForceStyle != null || Parent is not FrameworkElement stage) return;
+        var dark = ThemeManager.IsLight && On && VizSurface.Supported && VizSurface.Looks.ContainsKey(Style);
+        if (dark == (_night != null)) return;
+        if (dark) stage.Resources.MergedDictionaries.Add(_night = new ResourceDictionary { Source = new Uri("pack://application:,,,/Colors.Dark.xaml") });
+        else { stage.Resources.MergedDictionaries.Remove(_night); _night = null; }
+        Toned?.Invoke();
     }
 
     /// <summary>For short-lived previews: stop and let go of the static event.</summary>
@@ -202,6 +217,7 @@ public class SceneView : FrameworkElement
         Load();
         if (Settings.Str("ui.scenecolors") != _colors) SetCover(_src);
         Sync();
+        Tone();
         InvalidateVisual();
     }
 

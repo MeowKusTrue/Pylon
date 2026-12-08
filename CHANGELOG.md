@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.12
+
+<!-- ru -->
+- Светлая тема: название и текст песни читаются поверх визуализации.
+
+<!-- en -->
+- Light theme: the title and the lyrics are readable over the visualizer.
+
 ## 2.3.11
 
 <!-- ru -->
