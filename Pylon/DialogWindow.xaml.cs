@@ -243,7 +243,7 @@ public partial class DialogWindow : Window
     /// "Pylon x.y.z is available" with the release notes. True = install (or download, for portable copies). With
     /// <paramref name="download"/>, Update runs it right here with a progress bar, and true means it finished.
     /// </summary>
-    static string Mb(long bytes) => bytes >= 1 << 20 ? $"{bytes / 1048576.0:0.0} {L.T("MB")}" : $"{bytes / 1024.0:0} {L.T("KB")}";
+    internal static string Mb(long bytes) => bytes >= 1 << 20 ? $"{bytes / 1048576.0:0.0} {L.T("MB")}" : $"{bytes / 1024.0:0} {L.T("KB")}";
 
     public static bool UpdateAvailable(Window owner, Updater.Release r, bool installed, Func<IProgress<Updater.Progress>, CancellationToken, Task>? download = null)
     {

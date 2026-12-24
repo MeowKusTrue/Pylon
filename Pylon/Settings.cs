@@ -466,6 +466,7 @@ public static class Settings
                     "Pylon is translated by its users on Weblate, in the browser. Your language missing or wrong? Fix it there.")),
             Sec("Updates",
                 T("general.updates", "Check for updates automatically", true, "Checks GitHub releases at startup."),
+                C("general.updatemode", "Updates mode", "Download ahead", ["Notify only", "Download ahead"], "Download ahead fetches the update in the background and offers a restart at once."),
                 Act("Check for updates", "Check now", w => CheckUpdates?.Invoke(w))),
             Sec("Startup and tray",
                 T("ui.compact", "Start in compact mode", false, "Open in the miniplayer."),

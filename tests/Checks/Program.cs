@@ -74,6 +74,15 @@ Settings.Set("app.lastupdatecheck", DateTime.UtcNow.AddDays(2).ToString("o"));
 Check("clock correction does not disable update checks", Updater.DueForCheck());
 Settings.Set("app.lastupdatecheck", DateTime.UtcNow.ToString("o"));
 Check("update checks are not repeated within a day", !Updater.DueForCheck());
+{
+    var md = "# Changelog\n\n## 2.3.12\n\n<!-- ru -->\n- Раз **жирный** `код`\n\n<!-- en -->\n- One\n\n## 2.3.11\n\n<!-- ru -->\n- Два\n- Три\n\n<!-- en -->\n- Two\n- Three\n\n## 2.3.10\n\n<!-- en -->\n- Old\n";
+    var parsed = ReleaseNotes.ParseChangelog(md);
+    Check("changelog parser finds every version", parsed.Count == 3 && parsed[0].Version == new Version(2, 3, 12) && parsed[2].Version == new Version(2, 3, 10));
+    Check("release notes pick the language section", ReleaseNotes.Pick(parsed[1].Body, true).SequenceEqual(["Два", "Три"]) && ReleaseNotes.Pick(parsed[1].Body, false).SequenceEqual(["Two", "Three"]));
+    Check("release notes drop markdown emphasis", ReleaseNotes.Pick(parsed[0].Body, true).SequenceEqual(["Раз жирный код"]));
+    var missed = ReleaseNotes.Collect(parsed, new Version(2, 3, 10), new Version(2, 3, 12, 0), false);
+    Check("missed changes: newest first, after..up to", missed.Count == 2 && missed[0].Version == new Version(2, 3, 12) && missed[1].Items.Count == 2);
+}
 
 // An existing executable can be chosen explicitly; installation must then avoid the network.
 {

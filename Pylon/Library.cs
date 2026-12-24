@@ -186,8 +186,14 @@ public static class Library
             _saveTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1.5), DispatcherPriority.Background, (_, _) =>
             {
                 _saveTimer!.Stop();
-                var (json, version) = (JsonSerializer.Serialize(Data, Json), Interlocked.Increment(ref _version)); // read on the UI thread, written off it
-                Task.Run(() => Write(json, version));
+                var version = Interlocked.Increment(ref _version);
+                Task.Run(() =>
+                {
+                    string json;
+                    try { json = JsonSerializer.Serialize(Data, Json); }
+                    catch (Exception) { json = ui.Invoke(() => JsonSerializer.Serialize(Data, Json)); } // changed under the reader: read it on the UI thread
+                    Write(json, version);
+                });
             }, ui);
             if (!_saveTimer.IsEnabled) _saveTimer.Start();
         }
@@ -321,6 +327,20 @@ public static class Library
             try
             {
                 var dirty = 0;
+                var batch = new List<(string File, TrackMeta Meta)>();
+                void Flush(bool touch)
+                {
+                    if (batch.Count == 0 && !touch) return;
+                    var items = batch.ToArray();
+                    batch.Clear();
+                    ui.Invoke(() =>
+                    {
+                        if (epoch == _epoch)
+                            foreach (var (f, m) in items) { Data.Meta[f] = m; ForgetThumb(f); }
+                        _songs = null;
+                        if (touch) Touch();
+                    });
+                }
                 foreach (var file in folders.SelectMany(f => MediaFiles(f, true)).Where(IsAudio))
                 {
                     var stamp = File.GetLastWriteTimeUtc(file).Ticks;
@@ -338,10 +358,11 @@ public static class Library
                         Art = media.Meta(MetadataType.ArtworkURL),
                     };
                     DisposeLater(media);
-                    ui.Invoke(() => { if (epoch == _epoch) { Data.Meta[file] = meta; _songs = null; ForgetThumb(file); } });
-                    if (++dirty % 50 == 0) ui.Invoke(Touch);
+                    batch.Add((file, meta));
+                    if (++dirty % 50 == 0) Flush(true);
+                    else if (batch.Count >= 10) Flush(false);
                 }
-                if (dirty > 0) ui.Invoke(Touch);
+                Flush(dirty > 0);
             }
             finally
             {

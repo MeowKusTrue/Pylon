@@ -769,18 +769,30 @@ public sealed class LyricsOnlyWindow : Window
         if (key == "ui.sceneopacity") _viz.Opacity = SceneView.Brightness;
     }
 
-    void SyncAudio()
+    bool _audioBusy;
+
+    async void SyncAudio()
     {
-        if (_own || Environment.TickCount64 - _audioAt < 2000) return;
+        if (_own || _audioBusy || Environment.TickCount64 - _audioAt < 2000) return;
         _audioAt = Environment.TickCount64;
         string? aumid = null;
         try { aumid = _session?.SourceAppUserModelId; } catch (System.Runtime.InteropServices.COMException) { }
         var guess = aumid == null ? null : RemoteView.ProcessOf(aumid);
-        var audio = OtherAudio.Apps();
-        _proc = guess == null ? null : audio.Keys.FirstOrDefault(a => RemoteView.Same(a, guess));
-        _spotify = guess == "Spotify";
-        _pid = _proc != null && Settings.Bool("lyricswin.viz") ? OtherAudio.RootPid(_proc) : 0;
-        _ = ShowRemoteVolume(_proc != null ? audio[_proc] : null);
+        var viz = Settings.Bool("lyricswin.viz");
+        _audioBusy = true;
+        try
+        {
+            var (audio, proc, pid) = await Task.Run(() =>
+            {
+                var audio = OtherAudio.Apps();
+                var proc = guess == null ? null : audio.Keys.FirstOrDefault(a => RemoteView.Same(a, guess));
+                return (audio, proc, proc != null && viz ? OtherAudio.RootPid(proc) : 0u);
+            });
+            if (_own) return;
+            (_proc, _spotify, _pid) = (proc, guess == "Spotify", pid);
+            _ = ShowRemoteVolume(proc != null ? audio[proc] : null);
+        }
+        finally { _audioBusy = false; }
     }
 
     async Task ShowRemoteVolume((float Volume, bool Muted)? a)
@@ -1207,7 +1219,7 @@ public sealed class LyricsOnlyWindow : Window
             var tags = _main.RemotePane is { SpotifyId: { } id } r && r.LyricsKey == _key ? "spotify:track:" + id : await RemoteView.SpotifyTags(session, props.Title);
             if (_for != key || _lyricsCts != cts) return;
             var result = await Lyrics.FindDetailedAsync(_key!, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
-                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) ShowLyrics(early); }), fresh);
+                early => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) ShowLyrics(early); }, fresh);
             if (_for != key || _lyricsCts != cts) return;
             if (result.Document is { } doc)
             {

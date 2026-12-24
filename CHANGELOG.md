@@ -3,6 +3,20 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.13
+
+<!-- ru -->
+- Обновления: всплывающая карточка справа внизу вместо окна. В ней видны изменения всех пропущенных версий, есть «Пропустить», «Позже», «При выходе»; скачивание идёт в фоне.
+- Открытие файла больше не зависает: диск, волна, тексты, палитра обложки и панель библиотеки обрабатываются вне основного потока.
+- Плавнее интерфейс: остановка плеера, опрос чужого плеера и микшера, сохранение библиотеки и захват звука не мешают отрисовке.
+- Исправлены мелкие гонки: Stop возле плавного перехода, кэш устройств вывода, порядок промежуточного и итогового текста.
+
+<!-- en -->
+- Updates: a card in the bottom-right corner instead of a window. It lists the changes of every version you skipped, with Skip, Later and On exit; the download runs in the background.
+- Opening a file no longer freezes the player: disk access, the waveform, lyrics, the cover palette and the library panel run off the main thread.
+- Smoother interface: stopping the player, polling another player and the mixer, saving the library and audio capture no longer get in the way of drawing.
+- Small races fixed: Stop near a crossfade, the output device cache, the order of interim and final lyrics.
+
 ## 2.3.12
 
 <!-- ru -->

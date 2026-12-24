@@ -46,6 +46,7 @@ public static class Program
             return;
         }
         VelopackApp.Build()
+            .SetAutoApplyOnStartup(false)
             .OnAfterInstallFastCallback(_ => { if (Probe == null) ShellRegistration.Register(); })
             .OnAfterUpdateFastCallback(_ => { if (Probe == null) ShellRegistration.Register(); }) // the files moved: refresh paths
             .OnBeforeUninstallFastCallback(_ => { if (Probe == null) ShellRegistration.Unregister(); })

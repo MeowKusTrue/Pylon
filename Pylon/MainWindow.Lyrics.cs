@@ -114,7 +114,7 @@ public partial class MainWindow
             Lyrics.Result? result = null;
             if (!fresh && _prefetchPath == path && _prefetch is { } early)
             {
-                if (_prefetchInterimPath == path && _prefetchInterim is { } soon) LyricsPane.Show(soon);
+                if (_prefetchInterimPath == path && _prefetchInterim is { } soon && !ReferenceEquals(LyricsPane.Doc, soon)) LyricsPane.Show(soon);
                 try { result = await early.WaitAsync(cancel); }
                 catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { }
                 if (ReferenceEquals(_prefetch, early)) { _prefetch = null; _prefetchPath = null; }
@@ -123,7 +123,7 @@ public partial class MainWindow
             if (request != _lyricsRequest || CurrentPath != path) return;
             if (result?.Document == null)
                 result = await Lyrics.FindDetailedAsync(path, track.Title, track.Artist, track.Album, duration, tags, cancel,
-                    doc => { if (request == _lyricsRequest && CurrentPath == path && !cancel.IsCancellationRequested) LyricsPane.Show(doc); }, fresh);
+                    doc => { if (request == _lyricsRequest && CurrentPath == path && !cancel.IsCancellationRequested && !ReferenceEquals(LyricsPane.Doc, doc)) LyricsPane.Show(doc); }, fresh);
             if (request != _lyricsRequest || CurrentPath != path || cancel.IsCancellationRequested) return;
             if (result.Document != null) { if (!ReferenceEquals(LyricsPane.Doc, result.Document)) LyricsPane.Show(result.Document); }
             else

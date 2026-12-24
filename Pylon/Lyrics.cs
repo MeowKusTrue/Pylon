@@ -50,7 +50,9 @@ public static class Lyrics
         cancel.ThrowIfCancellationRequested();
         var failed = false;
         await Requests.WaitAsync(cancel);
-        try { return new(await FindCoreAsync(path, title, artist, album, duration, tags, fresh, interim, () => failed = true, cancel), failed); }
+        var ui = SynchronizationContext.Current;
+        Action<LyricsDoc>? early = interim == null ? null : d => { if (ui != null) ui.Post(_ => interim(d), null); else interim(d); };
+        try { return new(await Task.Run(() => FindCoreAsync(path, title, artist, album, duration, tags, fresh, early, () => failed = true, cancel), cancel), failed); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(null, true); }
         finally { Requests.Release(); }
     }

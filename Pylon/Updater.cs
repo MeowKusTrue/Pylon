@@ -122,13 +122,91 @@ public static class Updater
     /// <summary>Where an update download is: bytes and speed while downloading; Assembling = building the new version from deltas.</summary>
     public record Progress(Stage Stage, double Fraction, long Done, long Total, double BytesPerSecond);
 
-    public static async Task DownloadAndRunAsync(Release r, IProgress<Progress>? progress, CancellationToken cancel = default)
+    public static bool CanStage => Velopack != null && _pending != null;
+
+    public static long DownloadSize
+    {
+        get
+        {
+            if (_pending == null) return 0;
+            var deltas = _pending.DeltasToTarget;
+            var full = _pending.TargetFullRelease.Size;
+            var viaDeltas = _pending.BaseRelease?.FileName != null && deltas.Length is > 0 and <= 10 && deltas.Sum(d => d.Size) <= full;
+            return viaDeltas ? deltas.Sum(d => d.Size) : full;
+        }
+    }
+
+    public static bool ApplyOnExit;
+    static bool _applied;
+
+    public static void Apply(bool restart)
+    {
+        if (!restart) { ApplyOnExit = true; return; }
+        Run(true);
+    }
+
+    public static void ApplyPending()
+    {
+        if (ApplyOnExit) Run(false);
+    }
+
+    static void BackupProfile()
+    {
+        ProfileBackups.BeforeReplace(Path.Combine(Library.Dir, "settings.json"), force: true);
+        ProfileBackups.BeforeReplace(Path.Combine(Library.Dir, "library.json"), force: true);
+    }
+
+    static void Run(bool restart)
+    {
+        if (_applied) return;
+        _applied = true;
+        try
+        {
+            if (Velopack is { } velo && _pending != null)
+            {
+                BackupProfile();
+                velo.WaitExitThenApplyUpdates(_pending, silent: true, restart: restart);
+            }
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Notes of every release in (Current, r.Version], newest first: GitHub's list, Velopack's deltas, else just the target's own.</summary>
+    public static async Task<List<(Version Version, List<string> Items)>> MissedAsync(Release r)
+    {
+        var all = new List<(Version, string)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(await Http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases?per_page=30"));
+            foreach (var e in doc.RootElement.EnumerateArray())
+                if (Version.TryParse((e.GetProperty("tag_name").GetString() ?? "").TrimStart('v', 'V'), out var v))
+                    all.Add((v, e.TryGetProperty("body", out var b) ? b.GetString() ?? "" : ""));
+        }
+        catch (Exception) { }
+        if (_pending != null)
+            foreach (var d in _pending.DeltasToTarget)
+                if (!string.IsNullOrWhiteSpace(d.NotesMarkdown)) all.Add((new Version(d.Version.Major, d.Version.Minor, d.Version.Patch), d.NotesMarkdown));
+        all.Add((r.Version, r.Notes));
+        return ReleaseNotes.Collect(all.Where(x => !string.IsNullOrWhiteSpace(x.Item2)), Current, r.Version, L.Ru);
+    }
+
+    /// <summary>What came out after <paramref name="after"/> up to this build, from the CHANGELOG built into the app (works offline).</summary>
+    public static List<(Version Version, List<string> Items)> Installed(Version after)
+    {
+        try
+        {
+            using var s = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/CHANGELOG.md")).Stream;
+            return ReleaseNotes.Collect(ReleaseNotes.ParseChangelog(new StreamReader(s).ReadToEnd()), after, Current, L.Ru);
+        }
+        catch (Exception) { return []; }
+    }
+
+    public static async Task DownloadAndRunAsync(Release r, IProgress<Progress>? progress, CancellationToken cancel = default, bool apply = true)
     {
         (System.Windows.Application.Current?.MainWindow as MainWindow)?.SaveQueueSession();
         Settings.Save();
         Library.Save();
-        ProfileBackups.BeforeReplace(Path.Combine(Library.Dir, "settings.json"), force: true);
-        ProfileBackups.BeforeReplace(Path.Combine(Library.Dir, "library.json"), force: true);
+        if (apply) BackupProfile();
         var clock = Stopwatch.StartNew();
         double speed = 0, lastT = 0;
         long lastBytes = 0;
@@ -162,6 +240,7 @@ public static class Updater
                 else if (viaDeltas) Report(Stage.Downloading, Math.Min(1, p / 70.0), deltaBytes);
                 else Report(Stage.Downloading, p / 100.0, full);
             }, cancel);
+            if (!apply) return;
             progress?.Report(new Progress(Stage.Installing, 1, 0, 0, 0));
             velo.WaitExitThenApplyUpdates(_pending, silent: true, restart: true);
             return;

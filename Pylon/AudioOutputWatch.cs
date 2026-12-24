@@ -33,7 +33,9 @@ public sealed class AudioOutputWatch : IDisposable
         _ui.BeginInvoke(async () =>
         {
             var request = ++_request;
+            AudioChain.ForgetDevices();
             await Task.Delay(250);
+            AudioChain.ForgetDevices();
             if (_disposed || request != _request) return;
             try
             {

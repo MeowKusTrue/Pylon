@@ -27,14 +27,21 @@ public static class Waveform
     /// <summary>0..255 per bin, or null when the file can't be decoded. Only the latest request is worked on.</summary>
     public static async Task<byte[]?> GetAsync(string path)
     {
-        if (PowerPolicy.Economy) return Cached(path);
+        if (PowerPolicy.Economy) return await Task.Run(() => Cached(path));
         if (Memory.TryGetValue(path, out var known)) return known;
         _wanted = path;
-        await Gate.WaitAsync();
+        await Gate.WaitAsync().ConfigureAwait(false);
         try
         {
             if (_wanted != path) return null; // the user already moved on to another track
-            return await Task.Run(() => Load(path));
+            return await Task.Run(() =>
+            {
+                var t = Thread.CurrentThread;
+                var old = t.Priority;
+                t.Priority = ThreadPriority.BelowNormal;
+                try { return Load(path); }
+                finally { t.Priority = old; }
+            });
         }
         finally { Gate.Release(); }
     }

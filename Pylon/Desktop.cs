@@ -147,7 +147,7 @@ public static class TrackPopup
 public static class OtherAudio
 {
     public static bool Mixer => Settings.Bool("other.mixer");
-    static readonly Dictionary<uint, (float Volume, bool Muted)> Saved = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, (float Volume, bool Muted)> Saved = new();
 
     static OtherAudio() => Settings.Changed += k => { if (k is "other.mixer" or "*" && !Mixer) Restore(); };
 
@@ -241,7 +241,7 @@ public static class OtherAudio
     [DllImport("ntdll.dll")]
     static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr[] info, int size, out int returned);
 
-    static readonly Dictionary<uint, string?> Names = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string?> Names = new();
 
     static string? Name(uint pid)
     {

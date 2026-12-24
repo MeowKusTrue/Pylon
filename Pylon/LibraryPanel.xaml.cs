@@ -16,14 +16,14 @@ namespace Pylon;
 public class Row : INotifyPropertyChanged
 {
     public bool IsHeader { get; init; }
-    public string Title { get; init; } = "";
+    public string Title { get; set; } = "";
     public string? Glyph { get; init; }        // icon rows: folders, playlists, actions
     public string? GlyphTint { get; init; }
     public string? Path { get; init; }         // media rows: thumbnail + progress
     public string? Image { get; init; }        // custom cover (playlists)
-    public double Progress { get; init; }
-    public bool Dim { get; init; }
-    public bool Active { get; init; }
+    public double Progress { get; set; }
+    public bool Dim { get; set; }
+    public bool Active { get; set; }
     public bool Sortable { get; init; } = true; // actions ("Add") and fixed entries stay on top
     public bool IsAction { get; init; }
     public int QueuePos { get; init; } = -1; // Now Playing rows: drag to reorder
@@ -221,6 +221,21 @@ public partial class LibraryPanel : UserControl
     }
 
     public void Render() => Render(reuse: false);
+
+    public void RenderPlayback()
+    {
+        if (_pos < 0 || _builtRows == null || !ReferenceEquals(_builtPage, _nav[_pos]) || _builtPage!.Folder == null) { Render(); return; }
+        foreach (var r in _builtRows)
+        {
+            if (r.Path == null || r.QueuePos >= 0) continue;
+            var h = Library.HistoryOf(r.Path);
+            r.Title = Library.TitleOf(r.Path);
+            r.Active = string.Equals(r.Path, Player.CurrentPath, StringComparison.OrdinalIgnoreCase);
+            r.Dim = h != null && !r.Active;
+            r.Progress = h?.Progress ?? 0;
+        }
+        Render(reuse: true);
+    }
 
     Page? _builtPage;
     List<Row>? _builtRows;

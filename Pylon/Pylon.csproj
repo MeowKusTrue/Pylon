@@ -13,7 +13,7 @@
     <RootNamespace>Pylon</RootNamespace>
     <ApplicationIcon>Assets\pylon.ico</ApplicationIcon>
 
-    <Version>2.3.12</Version>
+    <Version>2.3.13</Version>
     <Product>Pylon</Product>
     <Description>A media player built on libVLC, with a redesigned VLC interface.</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
@@ -42,6 +42,7 @@
     <Resource Include="Assets\Viz\*.jpg" />
     <Resource Include="Assets\Icons\*.svg" />
     <Resource Include="Assets\pylon.ico" />
+    <Resource Include="..\CHANGELOG.md" Link="CHANGELOG.md" />
     <Resource Include="Viz\Shaders\*.cso" />
     <!-- license texts travel with every build (LGPL notice for libVLC) -->
     <None Include="..\LICENSE;..\THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />

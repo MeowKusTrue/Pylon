@@ -52,7 +52,7 @@ public sealed class MediaSession
         try
         {
             // libVLC hands artwork out as file:///… (its art cache or the file next to the track)
-            if (artworkUrl != null && Uri.TryCreate(artworkUrl, UriKind.Absolute, out var uri) && uri.IsFile && File.Exists(uri.LocalPath))
+            if (artworkUrl != null && Uri.TryCreate(artworkUrl, UriKind.Absolute, out var uri) && uri.IsFile && await Task.Run(() => File.Exists(uri.LocalPath)) && mine == _track)
             {
                 var file = await StorageFile.GetFileFromPathAsync(uri.LocalPath);
                 if (mine != _track) return; // a newer track is already shown: its cover isn't this one

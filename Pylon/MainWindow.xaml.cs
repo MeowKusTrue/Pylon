@@ -269,11 +269,16 @@ public partial class MainWindow : Window
             _cast?.Dispose();
             _renderers?.Stop();
             Video.MediaPlayer = null;
-            _mp.Stop();
-            _mp.Dispose();
-            Vlc.Dispose();
+            var stopTask = _pendingStop;
+            bool stopped;
+            try { stopped = stopTask.Wait(2000); } catch (AggregateException) { stopped = true; }
+            var mp = _mp;
+            var vlc = Vlc;
+            void Release() { mp.Stop(); mp.Dispose(); vlc.Dispose(); }
+            if (stopped) Release(); else stopTask.ContinueWith(_ => Release());
             _log?.Dispose();
             KeepAwake(false);
+            Updater.ApplyPending();
         };
     }
 
@@ -303,6 +308,7 @@ public partial class MainWindow : Window
 
     void CreateEngine(bool resume)
     {
+        AudioChain.ForgetDevices();
         var args = EngineArgsNow();
         if (_rescan) { args.Add("--reset-plugins-cache"); _rescan = false; }
         var oldMp = _mp;
@@ -331,9 +337,16 @@ public partial class MainWindow : Window
         if (oldMp != null)
         {
             Video.MediaPlayer = null;
-            oldMp.Stop();
-            oldMp.Dispose();
-            Task.Delay(4000).ContinueWith(_ => oldVlc.Dispose()); // after deferred Media disposals
+            var stopTask = _pendingStop;
+            bool stopped;
+            try { stopped = stopTask.Wait(2000); } catch (AggregateException) { stopped = true; }
+            void Release()
+            {
+                oldMp.Stop();
+                oldMp.Dispose();
+                Task.Delay(4000).ContinueWith(_ => oldVlc.Dispose()); // after deferred Media disposals
+            }
+            if (stopped) Release(); else stopTask.ContinueWith(_ => Release());
             Video.MediaPlayer = _mp;
             Sidebar.Shutdown();
             StartCastDiscovery();
@@ -506,7 +519,7 @@ public partial class MainWindow : Window
     /// </summary>
     void MaybeCrossfade()
     {
-        if (_tail != null || !_isAudio || !_mp.IsPlaying || _sleepEndOfItem || CurrentPath is not { } cur) return;
+        if (_tail != null || _stoppedRequest == _playRequest || !_isAudio || !_mp.IsPlaying || _sleepEndOfItem || CurrentPath is not { } cur) return;
         if (Settings.Str("playback.repeat") == "One" || Settings.Bool("playback.stopeach")) return;
         var next = NextIndex(+1);
         if (next < 0 || next >= _queue.Count || _queue[next].Contains("://") || !AudioExt.Contains(Path.GetExtension(_queue[next]))) return;
@@ -530,7 +543,7 @@ public partial class MainWindow : Window
             {
                 _gapless?.Stop();
                 _gapless = null;
-                if (_tail == null && CurrentPath == cur && _mp.IsPlaying && NextIndex(+1) == next && _mp.Length - HeardMs < 1200)
+                if (_tail == null && _stoppedRequest != _playRequest && CurrentPath == cur && _mp.IsPlaying && NextIndex(+1) == next && _mp.Length - HeardMs < 1200)
                     StartTransition(next, Math.Max(0, _mp.Length - HeardMs) + 400, fade: false);
             }, Dispatcher);
             _gapless.Start();
@@ -683,14 +696,13 @@ public partial class MainWindow : Window
                 JoinParty(room);
             if (list.Count == 0) return;
         }
-        // libVLC on Windows rejects "C:/x/y" — normalize every local path; big folders are walked off the UI thread
-        // (and network shares, which can stall); a few local files are done here: the hop to another thread let the first
-        // window frame go first, ~0.25 s at launch
+        // libVLC on Windows rejects "C:/x/y" — normalize every local path; the walk (folders, slow or sleeping disks,
+        // network shares) runs off the UI thread; a newer Open that finishes first wins over a stale one
+        var token = ++_openToken;
         List<string> Expand() => list.Select(p => p.Contains("://") ? p : Path.GetFullPath(p))
             .SelectMany(p => Directory.Exists(p) ? Library.MediaFiles(p, deep) : [p]).ToList();
-        var local = list.Count <= 20 && list.All(p => p.Contains("://") || !p.StartsWith(@"\\") && File.Exists(p));
-        var expanded = local ? Expand() : await Task.Run(Expand);
-        if (expanded.Count == 0) return;
+        var expanded = await Task.Run(Expand);
+        if (token != _openToken || expanded.Count == 0) return;
         if (append && _index >= 0) Enqueue(expanded);
         else PlayList(expanded, 0);
         if (Settings.Bool("ui.front")) { Activate(); Topmost = true; Topmost = Settings.Bool("ui.ontop"); }
@@ -797,6 +809,7 @@ public partial class MainWindow : Window
     }
 
     long _playRequest;
+    long _openToken;
     long _stoppedRequest = -1;
     long _ownPlayRequest = -1;
     bool _openingMedia;
@@ -1080,7 +1093,7 @@ public partial class MainWindow : Window
         if (Library.HistoryOf(src) is { } h) Library.Remember(src, title, _artist, h.Time, media.Duration, _isAudio);
         _lyricsFor = null;
         ApplyLyricsLayout(); // now with the real title and artist
-        Sidebar.Render();
+        Sidebar.RenderPlayback();
     }
 
     /// <summary>An MP4 / MOV whose samples sit in fragments (moov holds an mvex box): reads a few box headers, no more.</summary>
@@ -1237,7 +1250,7 @@ public partial class MainWindow : Window
         if (Settings.Bool("osd.filename") && !_isAudio) Osd(title, Settings.Num("osd.filetime"));
         ApplyLayout();
         UpdateControlButtons();
-        Sidebar.Render();
+        Sidebar.RenderPlayback();
         if (_mini) SizeMini();
     }
 
@@ -1568,7 +1581,7 @@ public partial class MainWindow : Window
         KeepAwake(false);
         ApplyLayout();
         UpdateControlButtons();
-        Sidebar.Render();
+        Sidebar.RenderPlayback();
     }
 
     void Refresh()
@@ -1660,18 +1673,13 @@ public partial class MainWindow : Window
         ++_prebufferId; _prebuffering = false;
         CancelLyricsWork();
         StreamRelay.Reset();
-        var opening = _openingMedia;
         _stoppedRequest = ++_playRequest;
         FinishOpening();
         SaveProgress();
         EndCrossfade();
-        if (opening || !_pendingStop.IsCompleted)
-        {
-            var player = _mp;
-            var pending = _pendingStop;
-            _pendingStop = Task.Run(async () => { await pending; player.Stop(); });
-        }
-        else _mp.Stop();
+        var player = _mp;
+        var pending = _pendingStop;
+        _pendingStop = Task.Run(async () => { try { await pending; } catch (Exception) { } player.Stop(); });
         KeepAwake(false);
         Osd(L.T("Stopped"));
         EndRecording();
@@ -2048,14 +2056,14 @@ public partial class MainWindow : Window
     /// <summary>Asks GitHub for a newer release. Silent on errors / no update unless the user asked.</summary>
     public async void CheckForUpdates(bool manual, Window? owner = null)
     {
-        if (_updating) return; // set before the check: two calls during it gave two windows
+        if (UpdateToast.Active) { if (manual) UpdateToast.Reveal(); return; }
+        if (_updating) return; // set before the check: two calls during it gave two cards
         _updating = true;
         owner ??= this;
-        Updater.Release? r;
-        bool go, inPlace;
         try
         {
             if (!manual && !await Updater.WaitForAutomaticOfferAsync(owner)) return;
+            Updater.Release? r;
             try
             {
                 r = await Updater.CheckAsync();
@@ -2064,27 +2072,30 @@ public partial class MainWindow : Window
             }
             catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException)
             {
-                if (manual) MessageBox.Show(owner, L.T("Couldn't check for updates. Check your internet connection."), "Pylon");
+                if (manual) UpdateToast.ShowInfo(this, L.T("Couldn't check for updates. Check your internet connection."), "");
                 return;
             }
             catch (Exception) when (!manual) { return; }
             if (r == null)
             {
-                if (manual) MessageBox.Show(owner, L.F("You're up to date (version {0}).", Updater.Current.ToString(3)), "Pylon");
+                if (manual) UpdateToast.ShowInfo(this, L.T("You're up to date"), $"Pylon {Updater.Current.ToString(3)}");
                 return;
             }
-            var installed = Updater.IsInstalled;
-            inPlace = installed && r.SetupUrl != null;
-            // the download runs inside the dialog, with its progress bar
-            go = DialogWindow.UpdateAvailable(owner, r, installed, inPlace ? (p, c) => Updater.DownloadAndRunAsync(r, p, c) : null);
+            if (!manual && UpdateToast.Muted(r)) return;
+            var inPlace = Updater.IsInstalled && r.SetupUrl != null;
+            var notes = await Updater.MissedAsync(r);
+            var ahead = !manual && inPlace && Updater.CanStage && Settings.Str("general.updatemode") != "Notify only";
+            UpdateToast.Offer(this, r, notes, inPlace, ahead, manual ? () => false : () => UpdateBlocked, () =>
+            {
+                SaveProgress();
+                SingleInstance.Release();
+                Quit(); // the updater applies the new version and starts it
+            });
         }
         finally { _updating = false; }
-        if (!go) return;
-        if (!inPlace) { Updater.OpenPage(r); return; }
-        SaveProgress();
-        SingleInstance.Release();
-        Quit(); // the updater applies the new version and starts it
     }
+
+    bool UpdateBlocked => _recording || _fullscreen || _mini || OwnedWindows.OfType<Window>().Any(w => w.IsVisible && w.Title != "LibVLCSharp.WPF");
 
     /// <summary>Once, after installing (or updating to) this version: offer to make Pylon the default player, icons shown.</summary>
     async void AskFileTypesOnce()
@@ -2105,8 +2116,12 @@ public partial class MainWindow : Window
         Settings.Save(); // at once: the note shows on the first start after an update and never again
         // moved over from the Inno installer (the bridge installs silently, so "first run" isn't flagged): drop the old copy
         if (Updater.IsVelopackInstall && ShellRegistration.HasInnoInstall) _ = Task.Run(ShellRegistration.RemoveInnoInstall);
-        // the "Update available" window already showed what's new: after updating, a short note is enough
-        if (Version.TryParse(last, out var previous) && previous < current) Osd(L.F("Pylon updated to {0}", current.ToString(3)), 4);
+        if (Version.TryParse(last, out var previous) && previous < Version.Parse(current.ToString(3)))
+        {
+            var notes = Updater.Installed(previous);
+            if (notes.Count > 0) UpdateToast.ShowUpdated(this, current.ToString(3), notes, () => UpdateBlocked);
+            else Osd(L.F("Pylon updated to {0}", current.ToString(3)), 4);
+        }
     }
 
     public void ShowAbout() => DialogWindow.About(this, Vlc.Version);

@@ -72,6 +72,7 @@ public partial class MainWindow
                 case "search": Sidebar.OpenSearch(); ((TextBox)Sidebar.FindName("SearchBox")).Text = arg; break;
                 case "menu": MenuBtn_Click(MenuBtn, new RoutedEventArgs()); break;
                 case "vizpanel": VizPanel.Show(MenuBtn, System.Windows.Controls.Primitives.PlacementMode.Bottom); break;
+                case "toast": UpdateToast.Demo(this, arg); break;
                 case "press": Press(arg); break;
                 case "ctx": Stage_RightClick(Stage, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = MouseRightButtonUpEvent }); break;
                 case "minimal": _minimal = true; ApplyLayout(); break;

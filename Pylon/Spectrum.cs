@@ -163,19 +163,26 @@ public class Spectrum : FrameworkElement
         StreamGeometry Curve(bool closed)
         {
             var geo = new StreamGeometry();
-            using var g = geo.Open();
-            g.BeginFigure(closed ? new Point(0, height) : pts[0], closed, closed);
-            if (closed) g.LineTo(pts[0], false, false);
-            for (var i = 0; i < Bars - 1; i++)
+            using (var g = geo.Open())
             {
-                Point p0 = pts[Math.Max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.Min(Bars - 1, i + 2)];
-                g.BezierTo(new Point(p1.X + (p2.X - p0.X) / 6, p1.Y + (p2.Y - p0.Y) / 6), new Point(p2.X - (p3.X - p1.X) / 6, p2.Y - (p3.Y - p1.Y) / 6), p2, true, true);
+                g.BeginFigure(closed ? new Point(0, height) : pts[0], closed, closed);
+                if (closed) g.LineTo(pts[0], false, false);
+                for (var i = 0; i < Bars - 1; i++)
+                {
+                    Point p0 = pts[Math.Max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.Min(Bars - 1, i + 2)];
+                    g.BezierTo(new Point(p1.X + (p2.X - p0.X) / 6, p1.Y + (p2.Y - p0.Y) / 6), new Point(p2.X - (p3.X - p1.X) / 6, p2.Y - (p3.Y - p1.Y) / 6), p2, true, true);
+                }
+                if (closed) g.LineTo(new Point(width, height), false, false);
             }
-            if (closed) g.LineTo(new Point(width, height), false, false);
+            geo.Freeze();
             return geo;
         }
-        dc.DrawGeometry(new LinearGradientBrush(Color.FromArgb(150, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90), null, Curve(true));
-        dc.DrawGeometry(null, new Pen(new SolidColorBrush(color), 2) { LineJoin = PenLineJoin.Round }, Curve(false));
+        var fill = new LinearGradientBrush(Color.FromArgb(150, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90);
+        fill.Freeze();
+        var pen = new Pen(_brush!, 2) { LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        dc.DrawGeometry(fill, null, Curve(true));
+        dc.DrawGeometry(null, pen, Curve(false));
     }
 
     /// <summary>
@@ -202,7 +209,10 @@ public class Spectrum : FrameworkElement
                 }
                 g.LineTo(new Point(width, height), true, true);
             }
-            dc.DrawGeometry(new LinearGradientBrush(Color.FromArgb(alpha, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90), null, geo);
+            geo.Freeze();
+            var fill = new LinearGradientBrush(Color.FromArgb(alpha, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B), 90);
+            fill.Freeze();
+            dc.DrawGeometry(fill, null, geo);
         }
     }
 }
@@ -228,6 +238,7 @@ public static class AudioTap
     /// <summary>The process whose sound is captured, with its child processes (0: Pylon itself). The last claimer wins; changing the effective pid restarts a running capture.</summary>
     public static void Claim(object owner, uint pid)
     {
+        if (Claims.Exists(c => c.Owner == owner && c.Pid == pid)) return;
         Claims.RemoveAll(c => c.Owner == owner);
         Claims.Add((owner, pid));
         Apply();

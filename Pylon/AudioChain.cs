@@ -167,9 +167,17 @@ public static class AudioChain
     /// <summary>The saved device among the player's: the same name, or one that starts like it (saved from the other output).</summary>
     public static string? DeviceId(MediaPlayer mp, string saved)
     {
+        var key = Output + "|" + saved;
+        if (KnownDevices.TryGetValue(key, out var known)) return known;
         var list = mp.AudioOutputDeviceEnum.Select(d => (Name: DeviceName(d.Description), d.DeviceIdentifier)).ToList();
-        return list.FirstOrDefault(d => d.Name == saved).DeviceIdentifier ?? list.FirstOrDefault(d => SameDevice(d.Name, saved)).DeviceIdentifier;
+        var id = list.FirstOrDefault(d => d.Name == saved).DeviceIdentifier ?? list.FirstOrDefault(d => SameDevice(d.Name, saved)).DeviceIdentifier;
+        if (id != null) KnownDevices[key] = id;
+        return id;
     }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> KnownDevices = new();
+
+    public static void ForgetDevices() => KnownDevices.Clear();
 
     /// <summary>One device under both outputs' names: "CABLE Input (VB-Audio Virtual Cable)" is "CABLE Input (VB-Audio Virtual C" in waveOut.</summary>
     public static bool SameDevice(string a, string b) =>

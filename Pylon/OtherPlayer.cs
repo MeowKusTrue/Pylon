@@ -663,9 +663,19 @@ public sealed class RemoteView : Grid
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException) { }
     }
 
-    void RefreshMixer()
+    bool _mixBusy, _mixAgain;
+
+    async void RefreshMixer()
     {
-        var audio = OtherAudio.Apps();
+        if (_mixBusy) { _mixAgain = true; return; }
+        _mixBusy = true;
+        Dictionary<string, (float Volume, bool Muted)> audio;
+        try { audio = await Task.Run(OtherAudio.Apps); }
+        finally
+        {
+            _mixBusy = false;
+            if (_mixAgain) { _mixAgain = false; Dispatcher.BeginInvoke(RefreshMixer); }
+        }
         var media = new List<(string App, GlobalSystemMediaTransportControlsSession Session)>();
         Try(() =>
         {
@@ -1137,7 +1147,7 @@ public sealed class RemoteView : Grid
             if (_for != key) return;
             if (_length0 <= 0) _length0 = length;
             var result = await Lyrics.FindDetailedAsync("remote://" + key, props.Title, props.Artist, props.AlbumTitle, length, tags, cts.Token,
-                early => Dispatcher.BeginInvoke(() => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }), fresh);
+                early => { if (_for == key && _lyricsCts == cts && !cts.IsCancellationRequested) _lyrics.Show(early); }, fresh);
             if (_for != key || _lyricsCts != cts) return;
             if (result.Document is { } doc)
             {

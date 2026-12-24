@@ -137,8 +137,20 @@ public class SceneView : FrameworkElement
         _analyzer ??= new VizAnalyzer();
         if (_palette == (cover, accent)) return;
         _palette = (cover, accent);
-        _analyzer.SetPalette((cover == null ? null : VizPalette.Extract(cover)) ?? VizPalette.From(accent));
+        var version = ++_paletteVersion;
+        if (cover is not { IsFrozen: true })
+        {
+            _analyzer.SetPalette((cover == null ? null : VizPalette.Extract(cover)) ?? VizPalette.From(accent));
+            return;
+        }
+        var analyzer = _analyzer;
+        Task.Run(() => VizPalette.Extract(cover)).ContinueWith(t =>
+        {
+            if (version == _paletteVersion) analyzer.SetPalette((t.IsCompletedSuccessfully ? t.Result : null) ?? VizPalette.From(accent));
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
+
+    int _paletteVersion;
 
     void Feed(double now, double dt)
     {
@@ -290,7 +302,17 @@ public class SceneView : FrameworkElement
     }
 
     /// <summary>The cover at 16×16: the most saturated pixel, and the most saturated one that's a different hue.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, Tuple<Color, Color, Color>> Palettes = new();
+
     internal static (Color, Color) Palette(BitmapSource cover, Color fallback)
+    {
+        if (Palettes.TryGetValue(cover, out var known) && known.Item1 == fallback) return (known.Item2, known.Item3);
+        var made = Pick(cover, fallback);
+        if (cover.IsFrozen) { Palettes.Remove(cover); Palettes.Add(cover, Tuple.Create(fallback, made.Item1, made.Item2)); }
+        return made;
+    }
+
+    static (Color, Color) Pick(BitmapSource cover, Color fallback)
     {
         try
         {
