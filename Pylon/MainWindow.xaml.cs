@@ -702,7 +702,8 @@ public partial class MainWindow : Window
         Perf.Mark("open: begin");
         List<string> Expand() => list.Select(p => p.Contains("://") ? p : Path.GetFullPath(p))
             .SelectMany(p => Directory.Exists(p) ? Library.MediaFiles(p, deep) : [p]).ToList();
-        var expanded = await Task.Run(Expand);
+        bool Plain(string p) => p.Contains("://") || (Path.GetExtension(p) is { Length: > 0 } x && (AudioExt.Contains(x) || VideoExt.Contains(x)));
+        var expanded = list.All(Plain) ? list.Select(p => p.Contains("://") ? p : Path.GetFullPath(p)).ToList() : await Task.Run(Expand);
         Perf.Mark("open: expanded");
         if (token != _openToken || expanded.Count == 0) return;
         if (append && _index >= 0) Enqueue(expanded);
