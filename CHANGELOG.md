@@ -3,6 +3,18 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.14
+
+<!-- ru -->
+- Исправлено зависание и вылет через минуту воспроизведения с визуализацией (утечка памяти в GPU-визуализации: падало примерно на 4500-м кадре).
+- Карточка обновления теперь в углу экрана над треем Windows, показывается только когда есть новая версия; карточки «обновлено до…» больше нет.
+- Обновления проверяются автоматически и тогда, когда Pylon свёрнут в трей.
+
+<!-- en -->
+- Fixed the freeze and crash after about a minute of playback with the visualizer (a GPU visualizer memory leak: it crashed around frame 4500).
+- The update card is now in the screen corner above the Windows tray and appears only when a new version is available; the "updated to…" card is gone.
+- Updates are checked automatically even while Pylon sits in the tray.
+
 ## 2.3.13
 
 <!-- ru -->
