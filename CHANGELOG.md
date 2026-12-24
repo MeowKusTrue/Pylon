@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.15
+
+<!-- ru -->
+- Трек из библиотеки стартует сразу: окно больше не замирает на полсекунды (видеокарта для визуализации создаётся в фоне, страница библиотеки не перестраивается при смене трека).
+- Открытие файла из проводника быстрее: обычные пути больше не идут через лишний переход в фон.
+
+<!-- en -->
+- A track from the library starts at once: the window no longer stalls for half a second (the visualizer's GPU device is created in the background, the library page is not rebuilt on a track change).
+- Opening a file from Explorer is faster: plain paths no longer take a needless trip to the thread pool.
+
 ## 2.3.14
 
 <!-- ru -->
