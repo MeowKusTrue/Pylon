@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace Pylon;
@@ -224,7 +225,7 @@ public partial class LibraryPanel : UserControl
 
     public void RenderPlayback()
     {
-        if (_pos < 0 || _builtRows == null || !ReferenceEquals(_builtPage, _nav[_pos]) || _builtPage!.Folder == null) { Render(); return; }
+        if (_pos < 0 || _builtRows == null || !ReferenceEquals(_builtPage, _nav[_pos])) { Render(); return; }
         foreach (var r in _builtRows)
         {
             if (r.Path == null || r.QueuePos >= 0) continue;
@@ -235,8 +236,15 @@ public partial class LibraryPanel : UserControl
             r.Progress = h?.Progress ?? 0;
         }
         Render(reuse: true);
+        if (_builtPage!.Folder == null)
+        {
+            _rebuild ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.ApplicationIdle, (_, _) => { _rebuild!.Stop(); Render(); }, Dispatcher);
+            _rebuild.Stop();
+            _rebuild.Start();
+        }
     }
 
+    DispatcherTimer? _rebuild;
     Page? _builtPage;
     List<Row>? _builtRows;
 
@@ -247,7 +255,9 @@ public partial class LibraryPanel : UserControl
         if (!IsVisible) return; // re-rendered by IsVisibleChanged when shown
         if (_pos < 0) { Navigate(Home()); return; }
         var page = _nav[_pos];
+        var buildClock = Stopwatch.StartNew();
         var rows = reuse && ReferenceEquals(_builtPage, page) && _builtRows != null ? _builtRows : page.Build();
+        if (!reuse) Perf.Mark($"library build {page.Section} {buildClock.ElapsedMilliseconds} ms");
         (_builtPage, _builtRows) = (page, rows);
 
         var q = SearchBox.Text.Trim();

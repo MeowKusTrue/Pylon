@@ -83,6 +83,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     IntPtr _monitor;
     bool _pending, _pendingArt, _showsArt, _attached;
     ID3D11Query? _query;
+    Task? _creating;
     readonly DispatcherTimer _expire = new() { Interval = TimeSpan.FromSeconds(60) };
     ID3D11Device? _dev;
     ID3D11DeviceContext? _ctx;
@@ -224,7 +225,14 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     {
         int w = Math.Max(1, (int)Math.Round(ActualWidth * _dpi.DpiScaleX)), h = Math.Max(1, (int)Math.Round(ActualHeight * _dpi.DpiScaleY));
         double q = Sharp ? 1 : Looks[_style].Scale;
-        if (_dev == null) Create();
+        if (_dev == null)
+        {
+            if (_creating == null) { _monitor = CurrentMonitor(); _creating = Task.Run(Create); }
+            if (!_creating.IsCompleted) return;
+            var made = _creating;
+            _creating = null;
+            made.GetAwaiter().GetResult();
+        }
         _scenePs ??= _dev!.CreatePixelShader(Bytes(_style));
         if (_surface[0] == null || q != _q) Resize(w, h, q);
         else if (w != _w || h != _h)
@@ -377,7 +385,6 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         ID3D11Device? dev = null;
         ID3D11DeviceContext? ctx = null;
         _d9 = D9.D3D9.Direct3DCreate9Ex();
-        _monitor = CurrentMonitor();
         try
         {
             uint a = 0;
@@ -525,6 +532,11 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     void Free()
     {
         _expire.Stop();
+        if (_creating != null)
+        {
+            try { _creating.Wait(); } catch (Exception) { }
+            _creating = null;
+        }
         FreeSize();
         Drop(ref _query);
         Drop(ref _artSrv);

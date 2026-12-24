@@ -699,9 +699,11 @@ public partial class MainWindow : Window
         // libVLC on Windows rejects "C:/x/y" — normalize every local path; the walk (folders, slow or sleeping disks,
         // network shares) runs off the UI thread; a newer Open that finishes first wins over a stale one
         var token = ++_openToken;
+        Perf.Mark("open: begin");
         List<string> Expand() => list.Select(p => p.Contains("://") ? p : Path.GetFullPath(p))
             .SelectMany(p => Directory.Exists(p) ? Library.MediaFiles(p, deep) : [p]).ToList();
         var expanded = await Task.Run(Expand);
+        Perf.Mark("open: expanded");
         if (token != _openToken || expanded.Count == 0) return;
         if (append && _index >= 0) Enqueue(expanded);
         else PlayList(expanded, 0);
@@ -712,12 +714,16 @@ public partial class MainWindow : Window
     {
         if (items.Count == 0) return;
         RememberQueueEdit(new QueueSplice(0, _queue.ToArray(), items.ToArray()));
+        T("remember");
         SaveProgress();
         _radio = null; // another list: the radio stops topping up
+        T("saved");
         _queue.Clear();
         _queue.AddRange(items);
         BuildShuffle();
+        T("shuffle");
         PlayAt(start);
+        T("playat returned");
     }
 
     public void Enqueue(IEnumerable<string> items)
@@ -862,7 +868,9 @@ public partial class MainWindow : Window
         ShowOpeningIfSlow(request);
         _index = i;
         _switch = Stopwatch.StartNew();
+        Perf.Mark("playat: begin");
         await _pendingStop;
+        Perf.Mark("playat: after stop");
         if (request != _playRequest) return;
         if (!SnapMode && Settings.Bool("audio.enable") && Settings.Str("audio.device") != "System default"
             && AudioChain.DeviceId(_mp, Settings.Str("audio.device")) == null)
@@ -883,6 +891,7 @@ public partial class MainWindow : Window
         }
         var src = _queue[i];
         var isUrl = src.Contains("://");
+        Perf.Mark("playat: media next");
         if (isUrl && YtDlp.Handles(src) && await PlaySite(i, src, startAt, autoplay, request)) return;
         if (request != _playRequest || _index != i || _queue.ElementAtOrDefault(i) != src) return; // moved on while yt-dlp was busy
         var media = isUrl ? new Media(Vlc, new Uri(StreamRelay.Open(src))) : new Media(Vlc, src, FromType.FromPath);
@@ -898,10 +907,12 @@ public partial class MainWindow : Window
                 _metaPending = true;
                 StartMedia(media, src, isUrl, startAt, autoplay ?? Settings.Bool("playback.autoplay"));
                 await parsing;
+                T("parsed");
                 _switchParsed = _switch?.ElapsedMilliseconds ?? 0;
                 _metaPending = false;
                 if (request != _playRequest || _index != i || CurrentPath != src) return;
                 ApplyMeta(media, src, isUrl, parsed: true);
+                T("applymeta parsed");
                 return;
             }
             await parsing;
@@ -1146,8 +1157,10 @@ public partial class MainWindow : Window
         _lyricsFor = null;
         _remoteForced = false; // something of Pylon's own plays: the stage is Pylon's again
         Perf.Mark("start media");
+        T("start media");
         ApplyMeta(media, src, isUrl, parsed: false);
         var title = _title;
+        T("applymeta");
         var folder = isUrl ? null : Path.GetFileName(Path.GetDirectoryName(src));
         FolderText.Text = folder;
         FolderBtn.Visibility = string.IsNullOrEmpty(folder) ? Visibility.Collapsed : Visibility.Visible;
@@ -1158,6 +1171,7 @@ public partial class MainWindow : Window
         if (_isAudio && !isUrl && (Settings.Bool("ui.realwave") || Measured)) LoadWaveform(src);
         ClearLoop();
         _is360 = false;
+        T("waveform+seek");
         _view.Reset(animate: false);
         _chapters = [];
         UpdateMarks();
@@ -1223,6 +1237,7 @@ public partial class MainWindow : Window
         }
         else _mp.Play(media);
         _switchStartMedia = playAt.ElapsedMilliseconds;
+        T("play called");
         if (prebuffer)
         {
             var (mp, id) = (_mp, ++_prebufferId);
@@ -1244,17 +1259,25 @@ public partial class MainWindow : Window
         MaybeTrackPopup(_index);
         Library.Remember(src, title, _artist, h?.Time ?? 0, media.Duration, _isAudio);
         Library.CountPlay(src);
+        T("library remember");
         LookAhead();
         LyricsAhead();
-        _preview.Open(null); // it opens when the picture's shape is known: OpenSeekPreview
+        _preview.Open(null);
+        T("lookahead"); // it opens when the picture's shape is known: OpenSeekPreview
         if (Settings.Bool("osd.filename") && !_isAudio) Osd(title, Settings.Num("osd.filetime"));
         ApplyLayout();
+        T("layout");
         UpdateControlButtons();
         Sidebar.RenderPlayback();
+        T("sidebar");
         if (_mini) SizeMini();
     }
 
     Stopwatch? _switch;
+    internal static List<string>? Trace;
+    static Stopwatch? _traceClock;
+    [System.Diagnostics.Conditional("DEBUG")] internal static void T(string what) { if (Trace != null) Trace.Add($"{_traceClock!.ElapsedMilliseconds} {what}"); }
+
     long _switchParsed, _switchStartMedia;
     public string SwitchTiming = "";
 

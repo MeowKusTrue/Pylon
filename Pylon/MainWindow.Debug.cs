@@ -77,7 +77,32 @@ public partial class MainWindow
                 case "ctx": Stage_RightClick(Stage, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right) { RoutedEvent = MouseRightButtonUpEvent }); break;
                 case "minimal": _minimal = true; ApplyLayout(); break;
                 case "mini": ToggleMiniplayer(); break;
-                case "row": Sidebar.DebugClick(arg); break;
+                case "row":
+                    {
+                        var rowClock = Stopwatch.StartNew();
+                        long lastTick = 0, maxGap = 0;
+                        var gapTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(5), DispatcherPriority.Background, (_, _) => { var n = rowClock.ElapsedMilliseconds; var g = n - lastTick; if (g > 80) Trace?.Add($"{n} UI gap {g} ms"); maxGap = Math.Max(maxGap, g); lastTick = n; }, Dispatcher);
+                        gapTimer.Start();
+                        Trace = []; _traceClock = rowClock;
+                        long opStart = 0;
+                        var opField = typeof(DispatcherOperation).GetField("_method", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                        Dispatcher.Hooks.OperationStarted += (_, _) => opStart = rowClock.ElapsedMilliseconds;
+                        Dispatcher.Hooks.OperationCompleted += (_, e) =>
+                        {
+                            var took = rowClock.ElapsedMilliseconds - opStart;
+                            if (took < 50) return;
+                            var d = opField?.GetValue(e.Operation) as Delegate;
+                            Trace?.Add($"{rowClock.ElapsedMilliseconds} OP {took} ms {e.Operation.Priority} {d?.Method.DeclaringType?.Name}.{d?.Method.Name}");
+                        };
+                        Sidebar.DebugClick(arg);
+                        var clickReturned = rowClock.ElapsedMilliseconds;
+                        while (rowClock.ElapsedMilliseconds < 6000 && !(_mp.IsPlaying && _mp.Time > 0)) await Task.Delay(10);
+                        var started = rowClock.ElapsedMilliseconds;
+                        await Task.Delay(1500);
+                        gapTimer.Stop();
+                        File.AppendAllText(Path.ChangeExtension(outFile, ".state.txt"), $"row {arg}: click returned {clickReturned} ms, playing {started} ms, max UI gap {maxGap} ms{Environment.NewLine}  {string.Join(" | ", Trace!)}{Environment.NewLine}");
+                        break;
+                    }
                 case "set": Settings.Set(arg[..arg.IndexOf('=')], arg[(arg.IndexOf('=') + 1)..]); break;
                 case "fx": ShowEffects(arg == "video"); break;
                 case "customize": ShowCustomize(); break;
