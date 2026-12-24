@@ -99,7 +99,6 @@ public static class Updater
     public static async Task<bool> WaitForAutomaticOfferAsync(System.Windows.Window owner)
     {
         while (Settings.Bool("general.updates") && Settings.Bool("app.onboarded") && owner.IsLoaded
-               && owner.IsVisible && owner.WindowState != System.Windows.WindowState.Minimized
                && !owner.Dispatcher.HasShutdownStarted)
         {
             // The video overlay is an owned window too; only visible application windows should delay an offer.

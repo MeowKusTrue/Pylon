@@ -947,6 +947,7 @@ public partial class MainWindow
         // menus and popups live in their own windows: save each one next to the main shot
         var popups = FindPopups();
         for (int k = 0; k < popups.Count; k++) Snap(popups[k], Path.ChangeExtension(outFile, $".popup{k}.png"));
+        if (UpdateToast.DebugCard is { } toastCard) Snap(toastCard, Path.ChangeExtension(outFile, ".toast.png"));
         Application.Current.Shutdown();
     }
 

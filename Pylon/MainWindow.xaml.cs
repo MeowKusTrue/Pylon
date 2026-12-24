@@ -208,7 +208,7 @@ public partial class MainWindow : Window
             if (SnapMode) return;
 #endif
             if (StartupOptions.SafeMode) { Osd(L.T("Safe mode: preferences are not saved."), 8); return; }
-            if (Background) return; // asked when the window first shows (Reveal)
+            if (Background) { if (Settings.Bool("app.onboarded")) StartUpdateChecks(); return; }
             if (!Settings.Bool("app.onboarded")) Dispatcher.BeginInvoke(() => { new OnboardingWindow(this).ShowDialog(); StartupChecks(); }, DispatcherPriority.ApplicationIdle);
             else StartupChecks();
         };
@@ -2043,9 +2043,15 @@ public partial class MainWindow : Window
         _checked = true;
         ShowWhatsNewIfUpdated();
         AskFileTypesOnce();
-        if (Settings.Bool("general.updates")) Dispatcher.InvokeAsync(async () => { await Task.Delay(5000); CheckForUpdates(manual: false); }, DispatcherPriority.ApplicationIdle);
-        _updateTimer ??= new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.Background, (_, _) => { if (Updater.DueForCheck()) CheckForUpdates(manual: false); }, Dispatcher);
+        StartUpdateChecks();
         YtDlp.UpdateIfDue();
+    }
+
+    void StartUpdateChecks()
+    {
+        if (_updateTimer != null) return;
+        if (Settings.Bool("general.updates")) Dispatcher.InvokeAsync(async () => { await Task.Delay(5000); CheckForUpdates(manual: false); }, DispatcherPriority.ApplicationIdle);
+        _updateTimer = new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.Background, (_, _) => { if (Updater.DueForCheck()) CheckForUpdates(manual: false); }, Dispatcher);
     }
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);
@@ -2116,12 +2122,6 @@ public partial class MainWindow : Window
         Settings.Save(); // at once: the note shows on the first start after an update and never again
         // moved over from the Inno installer (the bridge installs silently, so "first run" isn't flagged): drop the old copy
         if (Updater.IsVelopackInstall && ShellRegistration.HasInnoInstall) _ = Task.Run(ShellRegistration.RemoveInnoInstall);
-        if (Version.TryParse(last, out var previous) && previous < Version.Parse(current.ToString(3)))
-        {
-            var notes = Updater.Installed(previous);
-            if (notes.Count > 0) UpdateToast.ShowUpdated(this, current.ToString(3), notes, () => UpdateBlocked);
-            else Osd(L.F("Pylon updated to {0}", current.ToString(3)), 4);
-        }
     }
 
     public void ShowAbout() => DialogWindow.About(this, Vlc.Version);

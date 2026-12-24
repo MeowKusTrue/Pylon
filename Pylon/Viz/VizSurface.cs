@@ -68,7 +68,9 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     }
     public double MaxFps = 60;
 
-    readonly D3DImage _img = new();
+    readonly D3DImage[] _imgs = [new(), new()];
+    readonly bool[] _bound = new bool[2];
+    int _shown;
     readonly ID3D11Texture2D?[] _mipTex = new ID3D11Texture2D?[MaxMips];
     readonly ID3D11RenderTargetView?[] _mipRtv = new ID3D11RenderTargetView?[MaxMips];
     readonly ID3D11ShaderResourceView?[] _mipSrv = new ID3D11ShaderResourceView?[MaxMips];
@@ -115,7 +117,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
     {
         IsHitTestVisible = false;
         IsVisibleChanged += (_, _) => Sync();
-        _img.IsFrontBufferAvailableChanged += (_, _) => { if (!_img.IsFrontBufferAvailable) Free(); };
+        foreach (var im in _imgs) im.IsFrontBufferAvailableChanged += (_, _) => { if (!im.IsFrontBufferAvailable) Free(); };
         _expire.Tick += (_, _) => Free();
     }
 
@@ -158,7 +160,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) => _dpi = newDpi;
 
-    protected override void OnRender(DrawingContext dc) => dc.DrawImage(_img, new Rect(RenderSize));
+    protected override void OnRender(DrawingContext dc) => dc.DrawImage(_imgs[_shown], new Rect(RenderSize));
 
     void OnRendering(object? sender, EventArgs e)
     {
@@ -166,7 +168,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         if (t == _lastTime) return;
         _lastTime = t;
         if (!Supported) { Running = false; return; }
-        if (_window?.WindowState == WindowState.Minimized || ActualWidth < 1 || ActualHeight < 1 || !_img.IsFrontBufferAvailable) return;
+        if (_window?.WindowState == WindowState.Minimized || ActualWidth < 1 || ActualHeight < 1 || !_imgs[0].IsFrontBufferAvailable) return;
         try
         {
             if (_dev != null && CurrentMonitor() != _monitor) Free();
@@ -191,14 +193,20 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         done.CheckError();
         if (done.Code != 0) return false;
         _pending = false;
-        _img.Lock();
+        var img = _imgs[_back];
+        img.Lock();
         try
         {
-            _img.SetBackBuffer(D3DResourceType.IDirect3DSurface9, _surface[_back]!.NativePointer, true);
-            _attached = true;
-            _img.AddDirtyRect(new Int32Rect(0, 0, _w, _h));
+            if (!_bound[_back])
+            {
+                img.SetBackBuffer(D3DResourceType.IDirect3DSurface9, _surface[_back]!.NativePointer, true);
+                _bound[_back] = _attached = true;
+            }
+            img.AddDirtyRect(new Int32Rect(0, 0, _w, _h));
         }
-        finally { _img.Unlock(); }
+        finally { img.Unlock(); }
+        _shown = _back;
+        InvalidateVisual();
         _back ^= 1;
         Shows(_pendingArt);
         if (++_ok >= 120) _failures = _ok = 0;
@@ -482,12 +490,16 @@ public sealed class VizSurface : FrameworkElement, IDisposable
             Shows(false);
             if (_attached)
             {
-                _img.Lock();
-                try { _img.SetBackBuffer(D3DResourceType.IDirect3DSurface9, IntPtr.Zero); }
-                finally { _img.Unlock(); }
+                foreach (var im in _imgs)
+                {
+                    im.Lock();
+                    try { im.SetBackBuffer(D3DResourceType.IDirect3DSurface9, IntPtr.Zero); }
+                    finally { im.Unlock(); }
+                }
                 _attached = false;
             }
         }
+        _bound[0] = _bound[1] = false;
         _ctx?.ClearState();
         for (var i = 0; i < 2; i++)
         {

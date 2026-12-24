@@ -27,7 +27,7 @@ public sealed class UpdateToast
     readonly Window _win;
     readonly Func<bool> _blocked;
     readonly Action _quit;
-    readonly Popup _popup = new() { AllowsTransparency = true, StaysOpen = true, Placement = PlacementMode.Custom };
+    readonly Corner _popup = new();
     readonly Border _card;
     readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(500) };
     Updater.Release? _r;
@@ -57,10 +57,7 @@ public sealed class UpdateToast
         TextElement.SetFontFamily(_card, win.FontFamily);
         TextElement.SetFontSize(_card, 13);
         TextElement.SetForeground(_card, R("FgA0"));
-        _popup.Child = _card;
-        _popup.PlacementTarget = win;
-        _popup.CustomPopupPlacementCallback = (size, target, _) =>
-            [new CustomPopupPlacement(new Point(target.Width - size.Width + Room - 16, target.Height - size.Height + Room - 72), PopupPrimaryAxis.None)];
+        _popup.Content = _card;
         _popup.Opened += (_, _) => Motion.Pop(_card, dy: 8, scale: 0.97, origin: new Point(1, 1));
         _tick.Tick += (_, _) =>
         {
@@ -72,29 +69,16 @@ public sealed class UpdateToast
     void Start()
     {
         _cur = this;
-        _win.LocationChanged += OnMoved;
-        _win.SizeChanged += OnSized;
-        _win.StateChanged += OnMoved;
         _tick.Start();
         Refresh();
     }
 
-    void OnMoved(object? s, EventArgs e) { Refresh(); Nudge(); }
-    void OnSized(object s, SizeChangedEventArgs e) { Refresh(); Nudge(); }
-
-    void Nudge()
-    {
-        if (!_popup.IsOpen) return;
-        var o = _popup.HorizontalOffset;
-        _popup.HorizontalOffset = o + 1;
-        _popup.HorizontalOffset = o;
-    }
+    void Nudge() => _popup.Place();
 
     void Refresh()
     {
         if (_disposed) return;
-        var show = !_hidden && (_force || (_win.IsVisible && _win.WindowState != WindowState.Minimized && !_blocked()
-            && Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)));
+        var show = !_hidden && (_force || (!_blocked() && !Corner.Busy()));
         if (show && _ttl > 0 && _until == default) _until = DateTime.UtcNow.AddSeconds(_ttl);
         if (_popup.IsOpen != show) _popup.IsOpen = show;
     }
@@ -106,9 +90,7 @@ public sealed class UpdateToast
         _tick.Stop();
         _cts?.Cancel();
         _popup.IsOpen = false;
-        _win.LocationChanged -= OnMoved;
-        _win.SizeChanged -= OnSized;
-        _win.StateChanged -= OnMoved;
+        _popup.Close();
         if (_cur == this) _cur = null;
     }
 
@@ -135,14 +117,6 @@ public sealed class UpdateToast
         else t.Render();
     }
 
-    public static void ShowUpdated(Window win, string version, Notes notes, Func<bool> blocked)
-    {
-        _cur?.Close();
-        var t = new UpdateToast(win, blocked, () => { }) { _ver = version, _notes = notes, _state = State.Updated };
-        t.Render();
-        t.Start();
-    }
-
     public static void ShowInfo(Window win, string title, string sub)
     {
         _cur?.Close();
@@ -152,6 +126,8 @@ public sealed class UpdateToast
     }
 
 #if DEBUG
+    public static FrameworkElement? DebugCard => _cur?._card;
+
     public static void Demo(Window win, string arg)
     {
         _cur?.Close();
@@ -397,4 +373,55 @@ public sealed class UpdateToast
         b.MouseLeftButtonUp += (_, e) => { e.Handled = true; click(); };
         return b;
     }
+}
+
+sealed class Corner : Window
+{
+    const double Room = 40;
+    bool _open;
+
+    public Corner()
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Topmost = true;
+        ResizeMode = ResizeMode.NoResize;
+        SizeToContent = SizeToContent.WidthAndHeight;
+        SizeChanged += (_, _) => Place();
+        SourceInitialized += (_, _) =>
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000080);
+        };
+    }
+
+    public bool IsOpen
+    {
+        get => _open;
+        set
+        {
+            if (_open == value) return;
+            _open = value;
+            if (value) { Place(); Show(); Place(); Opened?.Invoke(this, EventArgs.Empty); }
+            else Hide();
+        }
+    }
+
+    public event EventHandler? Opened;
+
+    public void Place()
+    {
+        var wa = SystemParameters.WorkArea;
+        Left = wa.Right - ActualWidth + Room - 12;
+        Top = wa.Bottom - ActualHeight + Room - 12;
+    }
+
+    public static bool Busy() => SHQueryUserNotificationState(out var s) == 0 && s is 2 or 3 or 4 or 6;
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong(IntPtr h, int i);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong(IntPtr h, int i, int v);
 }
