@@ -14,6 +14,7 @@ float4 main(V2P i) : SV_Target
     float2 fc = float2(i.pos.x, uRes.y - i.pos.y);
     float4 sc = uTex.Sample(uSmp, i.uv);
     float3 bl = uBloom.Sample(uSmp, i.uv).rgb;
+    if (uBg0.w > 0.5) return float4(pow(aces(sc.rgb * uExp), 1.0 / 2.2), sc.a);
     float2 p = (fc - uOrb.xy) / uRes.y;
     float3 bg = uBg0.rgb + uBg1.rgb * (exp(-dot(p, p) * 2.5) + 0.25 * exp(-dot(p, p) * 0.4));
     float3 col = bg * (1.0 - sc.a) + sc.rgb + bl * uBloomK;

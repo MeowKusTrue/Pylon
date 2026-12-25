@@ -18,6 +18,7 @@ public static class VizPanel
         ["Cloud"] = "Thick smoke inside a ball",
         ["Vibe"] = "Waves of color around the cover",
         ["Rays"] = "Light from above and dust",
+        ["Aura"] = "Soft layers of the cover's colors",
         ["Bio"] = "A living outline",
         ["Wave"] = "Thin lines",
         ["Bloom"] = "Petals around the cover",

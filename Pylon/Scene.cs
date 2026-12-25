@@ -151,6 +151,7 @@ public class SceneView : FrameworkElement
     }
 
     int _paletteVersion;
+    VizAura? _aura;
 
     void Feed(double now, double dt)
     {
@@ -163,6 +164,7 @@ public class SceneView : FrameworkElement
         }
         _analyzer!.Update(_pcm, _side, dt, 1.3 * _gain, _active ? Sung?.Invoke() : null);
         _analyzer.Fill(f);
+        if (StyleNow == "Aura") (_aura ??= new()).Step(f, dt, _active, Motion.Lite, _src);
         (f.Time, f.Gain) = (now % 3600, 1.3 * _gain);
         f.Art = _src;
         f.Cover = Cover?.Invoke();
@@ -186,7 +188,7 @@ public class SceneView : FrameworkElement
     void Tone()
     {
         if (ForceStyle != null || Parent is not FrameworkElement stage) return;
-        var dark = ThemeManager.IsLight && On && VizSurface.Supported && VizSurface.Looks.ContainsKey(Style);
+        var dark = ThemeManager.IsLight && On && VizSurface.Supported && VizSurface.Looks.ContainsKey(Style) && Style != "Aura";
         if (dark == (_night != null)) return;
         if (dark) stage.Resources.MergedDictionaries.Add(_night = new ResourceDictionary { Source = new Uri("pack://application:,,,/Colors.Dark.xaml") });
         else { stage.Resources.MergedDictionaries.Remove(_night); _night = null; }

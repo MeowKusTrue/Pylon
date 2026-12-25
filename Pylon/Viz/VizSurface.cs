@@ -51,6 +51,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         ["Cloud"] = (1, 1, 0.3f, 1, true),
         ["Vibe"] = (0.5f, 0.45f, 0.5f, 1.05f, false),
         ["Rays"] = (0.75f, 0.55f, 0.55f, 1, false),
+        ["Aura"] = (1, 9, 0, 1.3f, false),
     };
     public bool Sharp;
     public Func<bool>? ArtHidden;
@@ -316,7 +317,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
 
     static Vector3 BandCol(VizFrame f, int i) => Vector3.Lerp(Ring(f.Ring, i / 8.0), Ring(f.Ring, i / 8.0 + f.ChromaHue), (float)(f.ChromaStrength * 0.6));
 
-    double Radius(double cover) => !Looks[_style].CoverInside ? cover : ArtHidden?.Invoke() == false ? cover * 1.3 : (_artOn || Frame.Art == null) && ArtHidden?.Invoke() == true ? Math.Min(cover, Math.Min(ActualHeight * 0.21, ActualWidth * 0.17)) : cover;
+    double Radius(double cover) => _style == "Aura" ? Math.Max(cover * 1.9, Math.Min(ActualWidth, ActualHeight) * 0.3) : !Looks[_style].CoverInside ? cover : ArtHidden?.Invoke() == false ? cover * 1.3 : (_artOn || Frame.Art == null) && ArtHidden?.Invoke() == true ? Math.Min(cover, Math.Min(ActualHeight * 0.21, ActualWidth * 0.17)) : cover;
 
     void Fill()
     {
@@ -366,7 +367,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         _pc.Exp = look.Exposure;
         _pc.Orb = new(orb, 0);
         _pc.Text = text;
-        _pc.Bg0 = new(0.0022f + c0.X * 0.012f, 0.0022f + c0.Y * 0.012f, 0.003f + c0.Z * 0.012f, 0);
+        _pc.Bg0 = new(0.0022f + c0.X * 0.012f, 0.0022f + c0.Y * 0.012f, 0.003f + c0.Z * 0.012f, _style == "Aura" ? 1 : 0);
         _pc.Bg1 = new(c1 * 0.025f + c0 * 0.02f + glow * 0.09f, 0);
     }
 
