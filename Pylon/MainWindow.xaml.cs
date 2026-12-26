@@ -2075,7 +2075,7 @@ public partial class MainWindow : Window
     {
         if (_updateTimer != null) return;
         if (Settings.Bool("general.updates")) Dispatcher.InvokeAsync(async () => { await Task.Delay(5000); CheckForUpdates(manual: false); }, DispatcherPriority.ApplicationIdle);
-        _updateTimer = new DispatcherTimer(TimeSpan.FromHours(1), DispatcherPriority.Background, (_, _) => { if (Updater.DueForCheck()) CheckForUpdates(manual: false); }, Dispatcher);
+        _updateTimer = new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background, (_, _) => { if (Updater.DueForCheck()) CheckForUpdates(manual: false); }, Dispatcher);
     }
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr process, nint min, nint max);

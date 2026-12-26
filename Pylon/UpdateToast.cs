@@ -15,7 +15,7 @@ namespace Pylon;
 /// <summary>The update card in the bottom right corner of the window: offer, download, ready, error, "updated" and short notes. Never takes focus.</summary>
 public sealed class UpdateToast
 {
-    enum State { Available, Downloading, Ready, Error, Updated, Info }
+    enum State { Available, Downloading, Ready, Installing, Error, Updated, Info }
 
     const double Room = 40;
 
@@ -226,8 +226,26 @@ public sealed class UpdateToast
     void Later() { Settings.Set("app.updatelater", DateTime.UtcNow.ToString("o")); Close(); }
     void Skip() { Settings.Set("app.skipversion", _r!.Tag); Close(); }
 
+    void RestartNow()
+    {
+        _state = State.Installing;
+        Render();
+        Refresh();
+        _card.Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            var ok = await Task.Run(() => Updater.Apply(true));
+            if (_disposed) return;
+            if (ok) { _quit(); return; }
+            _reason = L.T("Couldn't start the update");
+            _state = State.Error;
+            Render();
+            Refresh();
+        }), DispatcherPriority.Background);
+    }
+
     void Dismiss()
     {
+        if (_state == State.Installing) return;
         if (_state is State.Downloading or State.Ready) { _hidden = true; Refresh(); return; }
         if (_r != null) _closedTag = _r.Tag;
         Close();
@@ -242,6 +260,7 @@ public sealed class UpdateToast
             State.Available => (L.F("Version {0} is out", _ver), Updater.DownloadSize > 0 ? L.F("You have {0}, download {1}", cur, DialogWindow.Mb(Updater.DownloadSize)) : L.F("You have version {0}.", cur)),
             State.Downloading => (L.F("Downloading {0}", _ver), L.T("You can keep working")),
             State.Ready => (L.F("Version {0} is ready", _ver), L.T("Restart takes about 10 seconds")),
+            State.Installing => (L.T("Restarting…"), L.T("Pylon closes and opens again by itself")),
             State.Error => (L.T("Couldn't download"), _reason),
             State.Updated => (L.F("Pylon updated to {0}", _ver), L.T("Your settings and library are in place")),
             _ => (_title, _sub),
@@ -288,7 +307,7 @@ public sealed class UpdateToast
                 row.Children.Add(Btn("Cancel download", 1, () => _cts?.Cancel()));
                 break;
             case State.Ready:
-                row.Children.Add(Btn("Restart", 0, () => { Updater.Apply(true); _quit(); }));
+                row.Children.Add(Btn("Restart", 0, RestartNow));
                 row.Children.Add(Btn("On exit", 1, () => { Updater.Apply(false); _closedTag = _r!.Tag; Close(); }));
                 row.Children.Add(Btn("Skip", 2, Skip));
                 break;

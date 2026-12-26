@@ -86,13 +86,13 @@ public static class Updater
 
     static Version Normalize(Version v) => new(v.Major, Math.Max(0, v.Minor), Math.Max(0, v.Build));
 
-    /// <summary>Background check every 6 hours, when enabled in settings.</summary>
+    /// <summary>Background check every 15 minutes, when enabled in settings.</summary>
     public static bool DueForCheck()
     {
         if (!Settings.Bool("general.updates")) return false;
         return !DateTime.TryParse(Settings.Str("app.lastupdatecheck"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var last)
                || last.ToUniversalTime() > DateTime.UtcNow
-               || DateTime.UtcNow - last.ToUniversalTime() > TimeSpan.FromHours(6);
+               || DateTime.UtcNow - last.ToUniversalTime() > TimeSpan.FromMinutes(15);
     }
 
     /// <summary>Automatic offers wait their turn and never bring a hidden player to the foreground. Call on the UI thread.</summary>
@@ -138,10 +138,10 @@ public static class Updater
     public static bool ApplyOnExit;
     static bool _applied;
 
-    public static void Apply(bool restart)
+    public static bool Apply(bool restart)
     {
-        if (!restart) { ApplyOnExit = true; return; }
-        Run(true);
+        if (!restart) { ApplyOnExit = true; return true; }
+        return Run(true);
     }
 
     public static void ApplyPending()
@@ -155,19 +155,21 @@ public static class Updater
         ProfileBackups.BeforeReplace(Path.Combine(Library.Dir, "library.json"), force: true);
     }
 
-    static void Run(bool restart)
+    static bool Run(bool restart)
     {
-        if (_applied) return;
-        _applied = true;
+        if (_applied) return true;
         try
         {
             if (Velopack is { } velo && _pending != null)
             {
                 BackupProfile();
                 velo.WaitExitThenApplyUpdates(_pending, silent: true, restart: restart);
+                _applied = true;
+                return true;
             }
         }
-        catch (Exception) { }
+        catch (Exception e) { ErrorLog.Note("update apply", e.ToString()); }
+        return false;
     }
 
     /// <summary>Notes of every release in (Current, r.Version], newest first: GitHub's list, Velopack's deltas, else just the target's own.</summary>

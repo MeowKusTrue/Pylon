@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.17
+
+<!-- ru -->
+- Кнопка «Перезапустить» в карточке обновления сразу отвечает: показывает «Перезапуск…», окно больше не замирает. Если обновление не запустилось, карточка говорит об этом, а не закрывает Pylon молча.
+- Обновления проверяются чаще: раз в 15 минут вместо 6 часов.
+
+<!-- en -->
+- The "Restart" button on the update card now responds at once: it shows "Restarting…" and the window no longer freezes. If the update fails to start, the card says so instead of closing Pylon silently.
+- Updates are checked more often: every 15 minutes instead of 6 hours.
+
 ## 2.3.16
 
 <!-- ru -->
