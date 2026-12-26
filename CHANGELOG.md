@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.16
+
+<!-- ru -->
+- Новый режим визуализации «Аура»: мягкие слои цветов обложки поверх страницы. В светлой теме без чёрного фона, на паузе спокойная сине-серая палитра.
+
+<!-- en -->
+- New visualizer mode "Aura": soft layers of the cover's colors over the page. No black background in the light theme, a calm blue-grey palette on pause.
+
 ## 2.3.15
 
 <!-- ru -->
