@@ -33,7 +33,7 @@ public sealed class UpdateToast
     Updater.Release? _r;
     Notes _notes = [];
     State _state;
-    bool _expanded, _hidden, _force, _silent, _inPlace, _disposed;
+    bool _expanded, _hidden, _force, _silent, _inPlace, _disposed, _auto;
     CancellationTokenSource? _cts;
     string _title = "", _sub = "", _reason = "", _ver = "";
     double _ttl;
@@ -158,10 +158,11 @@ public sealed class UpdateToast
         : e is System.Net.Http.HttpRequestException or TimeoutException ? "No connection to GitHub. Check your internet."
         : "Something went wrong while downloading.";
 
-    async void Download(bool silent)
+    async void Download(bool silent, bool auto = false)
     {
         if (_r == null) return;
         _silent = silent;
+        _auto = auto;
         _cts = new CancellationTokenSource();
         _p = null;
         _state = State.Downloading;
@@ -194,6 +195,7 @@ public sealed class UpdateToast
         }
         if (_disposed) return;
         if (!stage) { _quit(); return; }
+        if (_auto && !_hidden) { RestartNow(); return; }
         _state = State.Ready;
         _silent = false;
         _hidden = false;
@@ -298,7 +300,7 @@ public sealed class UpdateToast
         switch (_state)
         {
             case State.Available:
-                row.Children.Add(_inPlace ? Btn("Update", 0, () => Download(false)) : Btn("Download", 0, () => { Updater.OpenPage(_r!); Close(); }));
+                row.Children.Add(_inPlace ? Btn("Update", 0, () => Download(false, true)) : Btn("Download", 0, () => { Updater.OpenPage(_r!); Close(); }));
                 row.Children.Add(Btn("Later", 1, Later));
                 row.Children.Add(Btn("Skip", 2, Skip));
                 break;
@@ -313,7 +315,7 @@ public sealed class UpdateToast
                 break;
             case State.Error:
                 if (_p is { Total: > 0 } p) body.Children.Add(new TextBlock { Text = L.F("Downloaded {0} of {1}", DialogWindow.Mb(p.Done), DialogWindow.Mb(p.Total)), FontSize = 12, Foreground = R("FgA2"), Margin = new Thickness(0, 12, 0, 0) });
-                row.Children.Add(Btn("Retry", 0, () => Download(false)));
+                row.Children.Add(Btn("Retry", 0, () => Download(false, true)));
                 row.Children.Add(Btn("Release page", 1, () => Updater.OpenPage(_r!)));
                 break;
             case State.Updated:

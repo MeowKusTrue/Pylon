@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.18
+
+<!-- ru -->
+- «Обновить» в карточке обновления теперь сразу скачивает и перезапускает Pylon, без лишней кнопки «Перезапустить».
+
+<!-- en -->
+- "Update" on the update card now downloads and restarts Pylon right away, with no extra "Restart" button.
+
 ## 2.3.17
 
 <!-- ru -->
