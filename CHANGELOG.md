@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.19
+
+<!-- ru -->
+- Тексты по словам: Pylon спрашивает сервис Booppad, который собирает пословные тексты из нескольких источников. Работает рядом со Spicy Lyrics и LRCLIB, отключается в настройках («Тексты»). Отправляются только название, исполнитель, альбом и длина трека.
+
+<!-- en -->
+- Word-by-word lyrics: Pylon asks the Booppad service, which gathers word-synced lyrics from several sources. It works alongside Spicy Lyrics and LRCLIB and can be turned off in settings ("Lyrics"). Only the track title, artist, album and length are sent.
+
 ## 2.3.18
 
 <!-- ru -->

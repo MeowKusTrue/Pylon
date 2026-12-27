@@ -93,7 +93,7 @@ public static class Lyrics
         {
             var online = Settings.Bool("lyrics.online");
             var spicy = online && SpicyLyrics.Enabled && !missed ? SpicyAsync() : null;
-            var proxy = online && !string.IsNullOrWhiteSpace(artist) ? ProxyAsync() : null;
+            var proxy = online && Settings.Bool("lyrics.proxy") && !string.IsNullOrWhiteSpace(artist) ? ProxyAsync() : null;
             if (spicy != null || proxy != null)
             {
                 spicy?.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);

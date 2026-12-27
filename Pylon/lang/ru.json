@@ -140,6 +140,8 @@
   "Lyrics": "Текст песни",
   "Lyrics: {0}": "Текст: {0}",
   "Find lyrics online": "Искать тексты в интернете",
+  "Word-by-word lyrics from Booppad": "Тексты по словам от Booppad",
+  "Asks the Booppad lyrics service for word-synced lyrics. Only the track title, artist, album and length are sent.": "Запрашивает у сервиса текстов Booppad тексты с пословной синхронизацией. Отправляются только название, исполнитель, альбом и длина трека.",
   "Searches lrclib.net by artist and title when a track has no .ttml or .lrc file next to it.": "Ищет на lrclib.net по исполнителю и названию, если рядом с треком нет файла .ttml или .lrc.",
   "Looking for lyrics…": "Ищу текст…",
   "Lyrics:": "Текст:",

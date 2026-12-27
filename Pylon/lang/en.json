@@ -140,6 +140,8 @@
   "Lyrics": "Lyrics",
   "Lyrics: {0}": "Lyrics: {0}",
   "Find lyrics online": "Find lyrics online",
+  "Word-by-word lyrics from Booppad": "Word-by-word lyrics from Booppad",
+  "Asks the Booppad lyrics service for word-synced lyrics. Only the track title, artist, album and length are sent.": "Asks the Booppad lyrics service for word-synced lyrics. Only the track title, artist, album and length are sent.",
   "Searches lrclib.net by artist and title when a track has no .ttml or .lrc file next to it.": "Searches lrclib.net by artist and title when a track has no .ttml or .lrc file next to it.",
   "Looking for lyrics…": "Looking for lyrics…",
   "Lyrics:": "Lyrics:",

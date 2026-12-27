@@ -11,7 +11,9 @@ namespace Pylon;
 /// </summary>
 public static class LyricsProxy
 {
-    public static readonly string Endpoint = Environment.GetEnvironmentVariable("PYLON_LYRICS_PROXY") ?? "https://api.booppad.pw/api/lyrics";
+    static readonly string[] Endpoints = Environment.GetEnvironmentVariable("PYLON_LYRICS_PROXY") is { Length: > 0 } custom
+        ? [custom]
+        : ["https://api-l-g.booppad.pw/v1/lyrics", "https://api-l.booppad.pw/v1/lyrics"];
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10), DefaultRequestHeaders = { { "User-Agent", "Pylon (https://github.com/MeowKusTrue/Pylon)" } } };
     static DateTime _pausedUntil;
 
@@ -21,19 +23,25 @@ public static class LyricsProxy
     public static async Task<(string? Json, bool Missing)> FetchAsync(string title, string artist, string? album, double duration, CancellationToken cancel)
     {
         if (Paused) return (null, false);
-        var url = $"{Endpoint}?title={Uri.EscapeDataString(title)}&artist={Uri.EscapeDataString(artist)}&duration={(int)Math.Round(duration)}"
-                  + (string.IsNullOrWhiteSpace(album) ? "" : $"&album={Uri.EscapeDataString(album)}");
-        try
+        var query = $"?title={Uri.EscapeDataString(title)}&artist={Uri.EscapeDataString(artist)}&duration={(int)Math.Round(duration)}"
+                    + (string.IsNullOrWhiteSpace(album) ? "" : $"&album={Uri.EscapeDataString(album)}");
+        double? wait = null;
+        foreach (var endpoint in Endpoints)
         {
-            using var r = await Http.GetAsync(url, cancel);
-            if (r.StatusCode == HttpStatusCode.OK) return (await r.Content.ReadAsStringAsync(cancel), false);
-            if (r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) return (null, true);
-            Pause(r.Headers.RetryAfter?.Delta?.TotalSeconds ?? 60);
+            try
+            {
+                using var r = await Http.GetAsync(endpoint + query, cancel);
+                if (r.StatusCode == HttpStatusCode.OK) return (await r.Content.ReadAsStringAsync(cancel), false);
+                if (r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) return (null, true);
+                wait = r.Headers.RetryAfter?.Delta?.TotalSeconds ?? 60;
+                if (r.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable) break;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancel.IsCancellationRequested)
+            {
+                wait = 300;
+            }
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !cancel.IsCancellationRequested)
-        {
-            Pause(300);
-        }
+        if (wait is { } w) Pause(w);
         return (null, false);
     }
 

@@ -546,6 +546,7 @@ public static class Settings
         [
             Sec("",
                 T("lyrics.online", "Find lyrics online", true, "Spicy Lyrics (word by word) and LRCLIB, when a track has no .ttml or .lrc file next to it."),
+                T("lyrics.proxy", "Word-by-word lyrics from Booppad", true, "Asks the Booppad lyrics service for word-synced lyrics. Only the track title, artist, album and length are sent."),
                 T("lyrics.translation", "Show translations", true, "When the lyrics carry them (Apple Music TTML, bilingual LRC)."),
                 C("lyrics.style", "Lyrics animation", "Spicy", ["Spicy", "Bloom", "Shimmer", "Bounce", "Cascade", "Focus", "Aurora", "Typewriter", "Swing", "Ripple", "Jump", "Wave", "Rise", "Neon", "Karaoke", "Line by line"],
                     "Spicy: words swell and glow, letter by letter on long notes. Bloom: a colored rim runs through each word. Shimmer: a glint passes over every sung word. Bounce: words flash in and spring. Cascade: letters rise into place. Focus: the current line in front, the others step back. Aurora: each word in its own shade of the cover. Typewriter: letters appear one by one. Swing: words tip and swing back. Ripple: a swell travels along the line. Jump, Wave, Rise, Neon: the earlier styles. Karaoke and Line by line: the lightest."),
