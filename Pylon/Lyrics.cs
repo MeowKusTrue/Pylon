@@ -91,14 +91,24 @@ public static class Lyrics
         lines.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
         try
         {
-            if (SpicyLyrics.Enabled && Settings.Bool("lyrics.online") && !missed)
+            var online = Settings.Bool("lyrics.online");
+            var spicy = online && SpicyLyrics.Enabled && !missed ? SpicyAsync() : null;
+            var proxy = online && !string.IsNullOrWhiteSpace(artist) ? ProxyAsync() : null;
+            if (spicy != null || proxy != null)
             {
-                var spicy = SpicyAsync();
-                spicy.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-                if (interim != null && await Task.WhenAny(spicy, lines) == lines && !spicy.IsCompleted && lines.IsCompletedSuccessfully && lines.Result is { } early) interim(early);
-                if (await spicy is { } doc) return doc;
+                spicy?.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                proxy?.ContinueWith(static t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                var words = WordsAsync();
+                if (interim != null && await Task.WhenAny(words, lines) == lines && !words.IsCompleted && lines.IsCompletedSuccessfully && lines.Result is { } early) interim(early);
+                if (await words is { } doc) return doc;
             }
             return await lines;
+
+            async Task<LyricsDoc?> WordsAsync()
+            {
+                if (spicy != null && await spicy is { } fromSpicy) return fromSpicy;
+                return proxy != null ? await proxy : null;
+            }
         }
         finally { stop.Cancel(); }
 
@@ -136,6 +146,32 @@ public static class Lyrics
             if (errors > 0) failure();
             else await WriteCacheAsync(spicyMiss, "", cancel);
             return null;
+        }
+
+        async Task<LyricsDoc?> ProxyAsync()
+        {
+            var proxyCache = Path.Combine(CacheDir, key + ".proxy.json");
+            var proxyMiss = Path.Combine(CacheDir, key + ".proxy.none");
+            try
+            {
+                if (File.Exists(proxyCache))
+                    try { if (LyricsProxy.Parse(await File.ReadAllTextAsync(proxyCache, cancel)) is { } cachedDoc) return cachedDoc; }
+                    catch (Exception e) when (e is JsonException or IOException or KeyNotFoundException or InvalidOperationException) { }
+                if (!fresh && File.Exists(proxyMiss) && DateTime.UtcNow - File.GetLastWriteTimeUtc(proxyMiss) < TimeSpan.FromDays(1)) return null;
+                var cleanTitle = Extras.Replace(title, "").Trim();
+                var (json, missing) = await LyricsProxy.FetchAsync(cleanTitle.Length > 0 ? cleanTitle : title, FirstArtist(artist ?? ""), album, duration, cancel);
+                Directory.CreateDirectory(CacheDir);
+                if (json == null)
+                {
+                    if (missing) await WriteCacheAsync(proxyMiss, "", cancel);
+                    return null;
+                }
+                var doc = LyricsProxy.Parse(json);
+                if (doc == null) await WriteCacheAsync(proxyMiss, "", cancel);
+                else await WriteCacheAsync(proxyCache, json, cancel);
+                return doc;
+            }
+            catch (Exception e) when (e is JsonException or IOException or KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException) { return null; }
         }
 
         async Task<LyricsDoc?> LinesAsync(CancellationToken token)

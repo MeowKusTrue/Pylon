@@ -123,6 +123,11 @@ var bgTtml = Lyrics.ParseTtml("""
     """, "t")!;
 Check("TTML background vocals", bgTtml.Lines.Length == 2 && bgTtml.Lines[0].Words.Length == 1 && bgTtml.Lines[0].Background.Length == 2
     && bgTtml.Lines[1].Words.Length == 0 && bgTtml.Lines[1].Background.Length == 2 && bgTtml.Lines[1].Text == "only bg");
+// Booppad lyrics proxy: only word-synced answers count, attribution becomes the credit
+var proxyTtml = "<tt xmlns=\\\"http://www.w3.org/ns/ttml\\\"><body><div><p begin=\\\"1.0\\\" end=\\\"3.0\\\"><span begin=\\\"1.0\\\" end=\\\"2.0\\\">Hold</span> <span begin=\\\"2.0\\\" end=\\\"3.0\\\">on</span></p></div></body></tt>";
+var proxyWord = LyricsProxy.Parse("{\"ttml\":\"" + proxyTtml + "\",\"sync\":\"word\",\"source\":\"unison\",\"attribution\":{\"text\":\"Lyrics from Unison\",\"url\":\"https://example.org\"}}");
+Check("Proxy word answer keeps words and attribution", proxyWord is { Lines.Length: 1 } && proxyWord.Lines[0].Words.Length == 2 && proxyWord.Credits?[0].Text == "Lyrics from Unison");
+Check("Proxy line answer is not word lyrics", LyricsProxy.Parse("{\"ttml\":\"" + proxyTtml + "\",\"sync\":\"line\",\"source\":\"lrclib\",\"attribution\":null}") == null);
 var bgSpicy = SpicyLyrics.Parse("""
     {"Body":{"Type":"Syllable","Content":[
       {"Type":"Vocal","Lead":{"StartTime":1,"EndTime":2,"Syllables":[{"Text":"Lead","StartTime":1,"EndTime":2,"IsPartOfWord":false}]},
