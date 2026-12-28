@@ -2179,7 +2179,7 @@ public partial class MainWindow : Window
                 var fontKey = "lyrics.font." + Settings.Str("lyrics.style");
                 if (Settings.Str(fontKey) != Settings.Str("lyrics.font")) Settings.Set(fontKey, Settings.Str("lyrics.font"));
                 break;
-            case "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors": Scene.Restyle(); break;
+            case "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors" or "ui.scenepalette": Scene.Restyle(); break;
             case "ui.sceneopacity": Scene.Opacity = SceneView.Brightness; break;
             case "ui.decorations" or "library.enabled" or "ui.cover" or "ui.spectrum" or "ui.spectrumstyle" or "ui.videobg" or "ui.musicbg" or "remote.auto" or "ui.livebg" or "ui.lyrics" or "ui.fscontrols" or "ui.fsopacity": ApplyLayout(); break;
             case "playback.ownengine": EnsureOwnEngine(); break;

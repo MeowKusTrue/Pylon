@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -135,19 +136,38 @@ public class SceneView : FrameworkElement
         var accent = (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Colors.Orange;
         var cover = _colors == "accent" ? null : _src;
         _analyzer ??= new VizAnalyzer();
-        if (_palette == (cover, accent)) return;
-        _palette = (cover, accent);
+        var choice = Settings.Str("ui.scenepalette") is { Length: > 0 } c ? c : VizStyles.Legacy;
+        if (_palette == (cover, accent) && _choice == choice) return;
+        (_palette, _choice) = ((cover, accent), choice);
         var version = ++_paletteVersion;
         if (cover is not { IsFrozen: true })
         {
-            _analyzer.SetPalette((cover == null ? null : VizPalette.Extract(cover)) ?? VizPalette.From(accent));
+            Apply(cover == null ? null : VizPalette.Extract(cover), cover == null ? null : VizStyles.Extract(cover), accent, choice);
             return;
         }
-        var analyzer = _analyzer;
-        Task.Run(() => VizPalette.Extract(cover)).ContinueWith(t =>
+        Task.Run(() => (VizPalette.Extract(cover), VizStyles.Extract(cover))).ContinueWith(t =>
         {
-            if (version == _paletteVersion) analyzer.SetPalette((t.IsCompletedSuccessfully ? t.Result : null) ?? VizPalette.From(accent));
+            if (version == _paletteVersion) Apply(t.IsCompletedSuccessfully ? t.Result.Item1 : null, t.IsCompletedSuccessfully ? t.Result.Item2 : null, accent, choice);
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    string _choice = "";
+    Vector3[]? _own;
+    int _inv;
+
+    void Apply(Color[]? legacy, VizStyle[]? styles, Color accent, string choice)
+    {
+        if (ForceStyle == null) VizStyles.Publish(styles ?? []);
+        if (styles is { Length: > 0 } && choice != VizStyles.Legacy)
+        {
+            var style = VizStyles.Pick(styles, choice);
+            _analyzer!.SetPalette(VizStyles.Palette(style));
+            _own = VizStyles.Ring(style);
+            _inv = style.Id == "white" ? -1 : style.Id == "black" ? 1 : 0;
+            return;
+        }
+        (_own, _inv) = (null, 0);
+        _analyzer!.SetPalette(legacy ?? VizPalette.From(accent));
     }
 
     int _paletteVersion;
@@ -164,7 +184,8 @@ public class SceneView : FrameworkElement
         }
         _analyzer!.Update(_pcm, _side, dt, 1.3 * _gain, _active ? Sung?.Invoke() : null);
         _analyzer.Fill(f);
-        if (StyleNow == "Aura") (_aura ??= new()).Step(f, dt, _active, Motion.Lite, _src);
+        (f.Own, f.Inv) = (_own != null, _inv);
+        if (StyleNow == "Aura") (_aura ??= new()).Step(f, dt, _active, Motion.Lite, _src, _own);
         (f.Time, f.Gain) = (now % 3600, 1.3 * _gain);
         f.Art = _src;
         f.Cover = Cover?.Invoke();
@@ -230,6 +251,7 @@ public class SceneView : FrameworkElement
     {
         Load();
         if (Settings.Str("ui.scenecolors") != _colors) SetCover(_src);
+        else if ((Settings.Str("ui.scenepalette") is { Length: > 0 } c ? c : VizStyles.Legacy) != _choice) VizColors();
         Sync();
         Tone();
         InvalidateVisual();

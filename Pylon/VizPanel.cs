@@ -23,6 +23,11 @@ public static class VizPanel
         ["Wave"] = "Thin lines",
         ["Bloom"] = "Petals around the cover",
     };
+    static readonly Dictionary<string, string> StyleNames = new()
+    {
+        ["legacy"] = "Original colors", ["cover"] = "Whole cover", ["vivid"] = "Vivid", ["soft"] = "Pastel", ["deep"] = "Deep", ["near"] = "Neighbors",
+        ["duo"] = "Contrast", ["main"] = "Main color", ["second"] = "Second color", ["white"] = "White", ["black"] = "Black",
+    };
     static readonly Dictionary<string, BitmapImage> Shots = new();
     static Popup? _open;
     static bool _more;
@@ -62,6 +67,7 @@ public static class VizPanel
         var heroName = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold };
         var heroAbout = new TextBlock { FontSize = 12, Foreground = White(204) };
         var coverBox = new StackPanel();
+        var paletteBox = new StackPanel();
 
         TextBlock Head(string text) => new() { Text = L.T(text), FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = White(150), Margin = new Thickness(0, 12, 0, 6) };
 
@@ -103,6 +109,54 @@ public static class VizPanel
             return tile;
         }
 
+        Brush Dot(string id)
+        {
+            if (id == "legacy") return new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2E));
+            var colors = VizStyles.Current.FirstOrDefault(s => s.Id == id)?.Colors ?? [Colors.Gray];
+            if (colors.Length == 1) return new SolidColorBrush(colors[0]);
+            var fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            for (var i = 0; i < colors.Length; i++) fill.GradientStops.Add(new GradientStop(colors[i], i / (double)(colors.Length - 1)));
+            return fill;
+        }
+
+        void FillPalette()
+        {
+            paletteBox.Children.Clear();
+            var now = SceneView.Style;
+            if (now == "Off" || !VizSurface.Looks.ContainsKey(now) || VizStyles.Current.Length == 0) return;
+            var ids = new[] { "legacy" }.Concat(VizStyles.Current.Select(s => s.Id)).ToList();
+            var stored = Settings.Str("ui.scenepalette") is { Length: > 0 } s0 ? s0 : "legacy";
+            var shown = ids.Contains(stored) ? stored : ids[1];
+            var name = new TextBlock { Text = L.T(StyleNames[shown]), FontSize = 12, Foreground = White(204), Margin = new Thickness(0, 6, 0, 0) };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var frame = new Border { Focusable = true, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(14), Padding = new Thickness(3), BorderBrush = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left, Child = row };
+            frame.GotKeyboardFocus += (_, _) => frame.BorderBrush = White(120);
+            frame.LostKeyboardFocus += (_, _) => frame.BorderBrush = Brushes.Transparent;
+            void Pick(string id) => Settings.Set("ui.scenepalette", id == "legacy" ? "" : id);
+            foreach (var id in ids)
+            {
+                var dot = new Border
+                {
+                    Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(3, 0, 3, 0), Cursor = System.Windows.Input.Cursors.Hand,
+                    Background = Dot(id), BorderThickness = new Thickness(2), BorderBrush = id == shown ? accent : White((byte)(id == "black" || id == "legacy" ? 90 : 0)),
+                    ToolTip = L.T(StyleNames[id]),
+                    Child = id == "legacy" ? new TextBlock { Text = "↺", FontSize = 13, Foreground = White(200), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null,
+                };
+                dot.MouseLeftButtonUp += (_, _) => { frame.Focus(); Pick(id); };
+                row.Children.Add(dot);
+            }
+            frame.KeyDown += (_, e) =>
+            {
+                var step = e.Key == System.Windows.Input.Key.Right ? 1 : e.Key == System.Windows.Input.Key.Left ? -1 : 0;
+                if (step == 0) return;
+                e.Handled = true;
+                Pick(ids[(ids.IndexOf(shown) + step + ids.Count) % ids.Count]);
+            };
+            paletteBox.Children.Add(Head("Color style"));
+            paletteBox.Children.Add(frame);
+            paletteBox.Children.Add(name);
+        }
+
         void Mark()
         {
             var now = SceneView.Style;
@@ -111,6 +165,7 @@ public static class VizPanel
                 frame.BorderBrush = style == now ? accent : Brushes.Transparent;
                 label.Foreground = style == now ? White(255) : White(160);
             }
+            FillPalette();
             hero.Background = Shot(now);
             heroName.Text = L.T(now);
             heroAbout.Text = L.T(About.GetValueOrDefault(now, ""));
@@ -131,6 +186,7 @@ public static class VizPanel
             reset.Click += (_, _) =>
             {
                 foreach (var k in Keys) Settings.Set(k, Settings.Find(k)!.Default);
+                Settings.Set("ui.scenepalette", "");
                 Build();
             };
             DockPanel.SetDock(reset, Dock.Right);
@@ -146,6 +202,7 @@ public static class VizPanel
             foreach (var style in Settings.Find("ui.scene")!.Options) grid.Children.Add(Tile(style));
             panel.Children.Add(grid);
             panel.Children.Add(coverBox);
+            panel.Children.Add(paletteBox);
 
             panel.Children.Add(Head("Under the cover"));
             panel.Children.Add(Segments([.. new[] { "Off", "Bars", "Mirror", "Wave", "Pulse" }.Select(v => (v, v))], Spectrum.Style, v => Settings.Set("ui.spectrumstyle", v)));
@@ -176,14 +233,16 @@ public static class VizPanel
 
         void Changed(string key)
         {
-            if (key is "ui.scene" or "*") Mark();
+            if (key is "ui.scene" or "ui.scenepalette" or "*") Mark();
         }
 
         Build();
         Settings.Changed += Changed;
+        VizStyles.Changed += FillPalette;
         popup.Closed += (_, _) =>
         {
             Settings.Changed -= Changed;
+            VizStyles.Changed -= FillPalette;
             if (_open == popup) _open = null;
         };
         popup.Opened += (_, _) => { if (Motion.ByPointer) Motion.Pop(card, dy: -6, scale: 0.97, origin: new Point(0.5, 0)); };

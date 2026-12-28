@@ -39,7 +39,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
         T *= 1.0 - d * 0.45;
     }
     float core = exp(-r * r * (9.0 - 2.5 * kick * G - 3.0 * vox())) * (0.35 + 0.35 * lvl * G + 0.4 * kick * G + 0.35 * vox() + 0.08 * calm * sin(uTime * 1.1));
-    float3 cc = lerp(lerp(uC2.rgb, ring(0.1), 0.4), float3(1.0, 0.85, 0.7), 0.18);
+    float3 cc = lerp(lerp(uC2.rgb, ring(0.1), 0.4), float3(1.0, 0.85, 0.7), 0.18 * (1.0 - uPad.x));
     col += cc * core * (0.15 + 0.3 * T);
     float2 dp = -p / 16.0 * 0.85;
     float2 s = p;

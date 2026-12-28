@@ -99,18 +99,20 @@ public sealed class VizAura
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
-    public void Step(VizFrame f, double dt, bool playing, bool still, BitmapSource? cover)
+    const double React = 1.12;
+
+    public void Step(VizFrame f, double dt, bool playing, bool still, BitmapSource? cover, Vector3[]? own = null)
     {
         if (!_coverSet || !ReferenceEquals(cover, _cover)) { _coverSet = true; SetCover(cover); }
         var k = (float)(1 - Math.Exp(-dt / 0.22));
-        var want = playing ? _track : Rest;
+        var want = own ?? (playing ? _track : Rest);
         for (var i = 0; i < 5; i++) _pal[i] += (want[i] - _pal[i]) * k;
         _rest += ((playing ? 0 : 1) - _rest) * k;
         _flow += dt * (0.34 * _rest + (1 - _rest) * (0.6 + 0.3 * f.Level)) * (still ? 0.25 : 1);
         var damp = (1 - _rest) * (still ? 0.3 : 1);
-        _low = Math.Max(f.Bass * damp, _low - 0.5 * dt);
-        _mid = Math.Max(f.Mid * damp, _mid - 0.5 * dt);
-        _high = Math.Max(f.High * damp, _high - 0.5 * dt);
+        _low = Math.Max(Math.Min(1, f.Bass * React) * damp, _low - 0.5 * dt);
+        _mid = Math.Max(Math.Min(1, f.Mid * React) * damp, _mid - 0.5 * dt);
+        _high = Math.Max(Math.Min(1, f.High * React) * damp, _high - 0.5 * dt);
         (f.Flow, f.Bass, f.Mid, f.High, f.Calm) = (_flow, _low, _mid, _high, _rest);
         for (var i = 0; i < 5; i++) f.Ring[i] = _pal[i];
         if (still) for (var i = 0; i < VizFrame.Bands; i++) f.P[i] *= 0.2;

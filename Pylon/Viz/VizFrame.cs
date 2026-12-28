@@ -13,6 +13,8 @@ public sealed class VizFrame
     public double Kick, Pulse, Centroid, Calm;
     public double Attack, Speed, ChromaHue, ChromaStrength;
     public double Snare, Clap, Voice;
+    public bool Own;
+    public int Inv;
     public readonly double[] H = new double[Bands], P = new double[Bands], BF = new double[Bands];
     public readonly double[] Var = new double[4];
     public readonly Vector3[] Base = new Vector3[3], Ring = new Vector3[5];

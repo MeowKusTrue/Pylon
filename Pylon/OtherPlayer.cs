@@ -796,7 +796,7 @@ public sealed class RemoteView : Grid
 
     void OnSetting(string key)
     {
-        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _scene.Restyle();
+        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors" or "ui.scenepalette") _scene.Restyle();
         if (key == "ui.sceneopacity") _scene.Opacity = SceneView.Brightness;
         if (key is "ui.musicbg" or "ui.livebg" or "ui.cover" or "*") ApplyBg();
         if (key is "other.mixer" or "*") { SyncMixerTab(); if (!OtherAudio.Mixer) Unsolo(); }

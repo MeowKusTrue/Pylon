@@ -36,14 +36,22 @@ float4 main(float4 pos : SV_Position) : SV_Target
     float3 au = uBands.xyz * (0.22 + 0.78 * hit);
     float2 dir = p / max(L, 1e-4);
     float wob = ns(float3(p * 1.45, uFlow * 0.6 + 80.0));
-    float3 A = sqrt(uPal[0].rgb), B = sqrt(uPal[1].rgb), D = sqrt(uPal[2].rgb), B2 = sqrt(uPal[3].rgb), D2 = sqrt(uPal[4].rgb);
+    float3 A = sqrt(uPal[0].rgb), B = sqrt(uPal[1].rgb), D = sqrt(uPal[2].rgb), B2 = sqrt(uPal[3].rgb), D2 = sqrt(uPal[4].rgb), A2 = A;
+    if (uPad.x > 0.5)
+    {
+        float t = atan2(p.y, p.x) / 6.2831853 + 0.16 * wob + uFlow * 0.03;
+        D = sqrt(ring(t)); D2 = sqrt(ring(t + 0.2));
+        B = sqrt(ring(t + 0.4)); B2 = sqrt(ring(t + 0.6));
+        float m = 0.8 * ns(float3(p * 1.5 + 4.0, uFlow * 0.16)) + 0.22 * p.x + uFlow * 0.03;
+        A = sqrt(ring(m)); A2 = sqrt(ring(m + 0.24));
+    }
     float4 s = layer(p, dir, L, 0.0, wob, D, D2, au.x);
     float3 c = s.rgb * s.a;
     float a = s.a;
     s = layer(p, dir, L, 1.0, wob, B, B2, au.y);
     c = lerp(c, s.rgb, s.a);
     a = lerp(a, 1.0, s.a);
-    s = layer(p, dir, L, 2.0, wob, A, A, au.z);
+    s = layer(p, dir, L, 2.0, wob, A, A2, au.z);
     c = lerp(c, s.rgb, s.a);
     a = lerp(a, 1.0, s.a);
     c += (frac(52.9829189 * frac(dot(fc, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;

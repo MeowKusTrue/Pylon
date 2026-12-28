@@ -20,11 +20,15 @@ float4 main(V2P i) : SV_Target
     float3 col = bg * (1.0 - sc.a) + sc.rgb + bl * uBloomK;
     float2 tc = (uText.xy + uText.zw) * 0.5, th = (uText.zw - uText.xy) * 0.5;
     float sd = sdBox(fc - tc, th);
-    col *= 1.0 - 0.62 * (1.0 - smoothstep(-uRes.y * 0.02, uRes.y * 0.16, sd));
+    float plate = 1.0 - smoothstep(-uRes.y * 0.02, uRes.y * 0.16, sd);
+    col *= 1.0 - (uBg1.w > 1.1 ? 0.0 : 0.62) * plate;
     float2 v = i.uv - 0.5;
     col *= 1.0 - 0.45 * dot(v, v);
     col = aces(col * uExp);
     col = pow(col, 1.0 / 2.2);
+    float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+    if (uBg1.w > 1.1) col = (1.0 - smoothstep(0.38, 1.02, lum)) * (1.0 - 0.7 * plate);
+    else if (uBg1.w < -0.5) col = lerp(0.04, 1.0, smoothstep(0.22, 1.0, lum));
     col += (h12(fc) + h12(fc + float2(17.0, 31.0)) - 1.0) / 255.0;
     return float4(col, 1.0);
 }

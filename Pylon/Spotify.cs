@@ -763,7 +763,7 @@ public sealed class LyricsOnlyWindow : Window
 
     void OnSetting(string key)
     {
-        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors") _viz.Restyle();
+        if (key is "ui.scene" or "ui.scenefps" or "ui.scenegain" or "ui.scenecolors" or "ui.scenepalette") _viz.Restyle();
         if (key == "lyricswin.showlyrics") ApplyMini();
         if (key == "other.mixer") UpdateControls();
         if (key == "ui.sceneopacity") _viz.Opacity = SceneView.Brightness;

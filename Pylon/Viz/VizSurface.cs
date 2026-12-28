@@ -348,6 +348,7 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         _sc.P1 = V(f.P[4], f.P[5], f.P[6], f.P[7]);
         _sc.BF0 = V(f.BF[0], f.BF[1], f.BF[2], f.BF[3]);
         _sc.BF1 = V(f.BF[4], f.BF[5], f.BF[6], f.BF[7]);
+        _sc.Pad = new(f.Own ? 1 : 0, 0, 0);
         _sc.C0 = new(f.Base[0], 0);
         _sc.C1 = new(f.Base[1], 0);
         _sc.C2 = new(f.Base[2], 0);
@@ -367,8 +368,8 @@ public sealed class VizSurface : FrameworkElement, IDisposable
         _pc.Exp = look.Exposure;
         _pc.Orb = new(orb, 0);
         _pc.Text = text;
-        _pc.Bg0 = new(0.0022f + c0.X * 0.012f, 0.0022f + c0.Y * 0.012f, 0.003f + c0.Z * 0.012f, _style == "Aura" ? 1 : 0);
-        _pc.Bg1 = new(c1 * 0.025f + c0 * 0.02f + glow * 0.09f, 0);
+        _pc.Bg0 = new(0.0022f + c0.X * 0.012f, 0.0022f + c0.Y * 0.012f, 0.003f + c0.Z * 0.012f, _style == "Aura" && f.Inv == 0 ? 1 : 0);
+        _pc.Bg1 = new(c1 * 0.025f + c0 * 0.02f + glow * 0.09f, f.Inv == 0 ? 0 : f.Inv > 0 ? 1.25f : -1);
     }
 
     static byte[] Bytes(string id)

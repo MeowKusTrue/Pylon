@@ -15,7 +15,7 @@ float3 burst(float2 p)
                + 0.4 * pow(abs(0.5 + 0.5 * sin(a * 7.0 + rot * 1.7 + 2.1)), 4.0);
     float hue = frac((a + rot) / 6.2831853 + r * 0.04);
     float3 rainbow = 0.5 + 0.5 * cos(6.2831853 * (hue + float3(0.0, 0.33, 0.67)));
-    float3 c = lerp(rainbow * rainbow, ring(hue), 0.5);
+    float3 c = lerp(rainbow * rainbow, ring(hue), lerp(0.5, 1.0, uPad.x));
     float len = 1.0 + 1.8 * e + 0.6 * uRhythm.x * G;
     float fall = exp(-max(r - 0.6, 0.0) / len) * smoothstep(0.15, 0.9, r);
     return c * rays * fall * (0.08 + 0.6 * e + 0.3 * uRhythm.x * G);

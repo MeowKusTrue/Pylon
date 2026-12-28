@@ -19,6 +19,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
     float haze = fbm(float3(uv * float2(1.2, 2.0) + float2(0.0, -uFlow * 0.03), uFlow * 0.04)) * 0.5 + 0.5;
     float I = rays * fan * fall * (0.55 + 0.6 * haze);
     float3 cRay = lerp(lerp(pal(0.85), bandCol(1), 0.3), lerp(pal(0.35), bandCol(5), 0.3), saturate(dist * 0.6));
+    cRay = lerp(cRay, ring(0.75 * uv.x * uRes.y / uRes.x + 0.2 * dist + uTime * 0.01), 0.7 * uPad.x);
     float3 col = cRay * I * (0.3 + 0.4 * lvl * G + 0.3 * kick * G + 0.15 * pulse * G + 0.3 * snap() + 0.2 * vox() + 0.05 * calm * sin(uTime * 1.1));
     float g = exp(-dist * 3.2) * 0.8 + exp(-dist * 8.0) * 1.3;
     col += lerp(lerp(pal(0.9), bandCol(0), 0.4), 1.0, 0.25) * g * (0.4 + 0.5 * bassP() + 0.3 * bassH() + 0.25 * kick * G);
@@ -34,7 +35,7 @@ float4 main(float4 pos : SV_Position) : SV_Target
         float present = (float)((h.z & 255u) < 70u);
         float twk = 0.5 + 0.5 * sin(uTime * (0.8 + (float)((h.z >> 8u) & 7u) * 0.25) + (float)(h.x & 63u));
         float m = 1.0 - smoothstep(0.0, 0.09, length(f - o2));
-        col += lerp(float3(1.0, 0.95, 0.85), bandCol(7), 0.3) * m * present * twk * (I * 2.5 + 0.025) * (0.3 + 1.2 * (uP(7) + uP(6) + uH(7)) * G);
+        col += lerp(float3(1.0, 0.95, 0.85), bandCol(7), lerp(0.3, 1.0, uPad.x)) * m * present * twk * (I * 2.5 + 0.025) * (0.3 + 1.2 * (uP(7) + uP(6) + uH(7)) * G);
     }
     return float4(col, 0.0);
 }

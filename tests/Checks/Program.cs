@@ -1045,6 +1045,14 @@ Check("isolated data profiles cannot alter the Windows shell", !ShellRegistratio
         if (hues.All(h => Math.Min(Math.Abs(h - hue), 360 - Math.Abs(h - hue)) > 25)) hues.Add(hue);
     }
     Check("viz: a colorful cover gives at least 4 hues", hues.Count >= 4, string.Join(" ", hues));
+    static VizStyle[] StylesOf(uint[] px) => VizStyles.Extract(System.Windows.Media.Imaging.BitmapSource.Create(100, 100, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, 400));
+    var colorful = StylesOf(pixels);
+    string[] allStyles = ["cover", "vivid", "soft", "deep", "near", "duo", "main", "second", "white", "black"];
+    Check("viz styles: a colorful cover gives every style", colorful.Select(s => s.Id).SequenceEqual(allStyles) && colorful.All(s => s.Colors.Length > 0), string.Join(" ", colorful.Select(s => s.Id)));
+    var grey = StylesOf([.. Enumerable.Range(0, 100 * 100).Select(i => i % 2 == 0 ? 0xff808080u : 0xffc0c0c0u)]);
+    Check("viz styles: a grey cover gives three", grey.Select(s => s.Id).SequenceEqual(["cover", "white", "black"]), string.Join(" ", grey.Select(s => s.Id)));
+    Check("viz styles: an unknown id gives the first style", VizStyles.Pick(colorful, "gone") == colorful[0] && VizStyles.Pick(grey, "second").Id == "cover");
+    Check("viz styles: every style makes eight palette colors and five ring colors", colorful.All(s => VizStyles.Palette(s).Length == 8 && VizStyles.Ring(s).Length == 5));
 }
 
 Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://127.0.0.1:9");

@@ -63,7 +63,13 @@ float fbm(float3 p)
     [unroll] for (int i = 0; i < 4; i++) { s += a * gnoise(p); p = p * 2.02 + float3(3.1, 1.7, 5.3); a *= 0.5; }
     return s;
 }
-float3 pal(float x) { x = saturate(x); return x < 0.5 ? lerp(uC0.rgb, uC1.rgb, x * 2.0) : lerp(uC1.rgb, uC2.rgb, x * 2.0 - 1.0); }
+float3 ring(float x);
+float3 pal(float x)
+{
+    x = saturate(x);
+    float3 c = x < 0.5 ? lerp(uC0.rgb, uC1.rgb, x * 2.0) : lerp(uC1.rgb, uC2.rgb, x * 2.0 - 1.0);
+    return lerp(c, ring(x + uTime * 0.015) * lerp(0.3, 1.0, x), 0.55 * uPad.x);
+}
 float3 ring(float x)
 {
     x = frac(x) * 5.0;
@@ -74,7 +80,7 @@ float3 ring(float x)
 }
 float snap() { return (uDrums.y + uDrums.z) * G; }
 float vox() { return uDrums.w * (1.2 + 0.8 * G); }
-float3 warm() { return lerp(uC2.rgb, float3(1.0, 0.72, 0.46), 0.45); }
+float3 warm() { return lerp(uC2.rgb, float3(1.0, 0.72, 0.46), 0.45 * (1.0 - uPad.x)); }
 float3 bandCol(int i) { float x = (float)i / 8.0; return lerp(ring(x), ring(x + uExtra.z), uExtra.w * 0.6); }
 float3 coverAt(float2 q, float z)
 {
