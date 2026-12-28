@@ -3,6 +3,16 @@
 Each version's section becomes its GitHub release notes (`.github/workflows/release.yml`), and Pylon shows it in
 "What's new" after updating — the part between `<!-- ru -->` and `<!-- en -->` in Russian, the rest in English.
 
+## 2.3.20
+
+<!-- ru -->
+- Стили цвета визуализатора по обложке: вся обложка, яркая, пастель, глубокая, соседние, контраст, главный и второй цвет, белый и чёрный. Выбор в панели визуализации, по умолчанию прежние цвета.
+- Аура чуть живее реагирует на звук.
+
+<!-- en -->
+- Visualizer color styles from the cover: whole cover, vivid, pastel, deep, neighbors, contrast, main and second color, white and black. Pick one in the visualizer panel; the original colors stay the default.
+- Aura reacts to the music a little more.
+
 ## 2.3.19
 
 <!-- ru -->
